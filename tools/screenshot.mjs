@@ -53,6 +53,9 @@ const browser = spawn(
 		// NOT_FOUND in a headless profile. It also auto-accepts the permission
 		// prompt, which no one can answer in a screenshot run.
 		'--use-fake-device-for-media-stream',
+		...(process.env.SHOT_FAKE_AUDIO
+			? [`--use-file-for-fake-audio-capture=${process.env.SHOT_FAKE_AUDIO}`]
+			: []),
 		'--use-fake-ui-for-media-stream',
 		'--autoplay-policy=no-user-gesture-required',
 		`--remote-debugging-port=${port}`,

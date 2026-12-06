@@ -77,6 +77,7 @@
 	let meter = $state<TxMeter | null>(null);
 	let entries = $state<LogEntry[]>([]);
 	let transmitting = $state(false);
+	let micPeak = $state(0);
 	let playbackReady = $state(false);
 	let micReady = $state(false);
 	let micNote = $state('');
@@ -207,6 +208,7 @@
 		radioAudio = new RadioAudio();
 		radioAudio.setVolume(volume);
 		radioAudio.onFrame = (samples) => {
+			micPeak = radioAudio?.micPeak ?? 0;
 			if (transmitting) client?.sendAudio(samples);
 		};
 		radioAudio.onError = (message) => {
@@ -597,7 +599,20 @@
 					<span class="caption">ALC</span>
 					<span class="mono">{meter ? `${meter.alcPct}%` : '—'}</span>
 				</div>
+				<div class="meter">
+					<span class="caption">MIC</span>
+					<span class="mic-bar" class:silent={micReady && micPeak < 0.002}>
+						{#each [0.02, 0.08, 0.2, 0.4, 0.7] as threshold}
+							<i class:on={micPeak >= threshold}></i>
+						{/each}
+					</span>
+				</div>
 			</div>
+			{#if micReady && micPeak < 0.002}
+				<p class="notice">
+					麦克风已打开，但没有收到任何声音。先检查系统里的麦克风权限和输入设备——这一条和服务器无关。
+				</p>
+			{/if}
 
 			<div class="row">
 				<span class="caption">音量</span>
@@ -1035,7 +1050,7 @@
 
 	.meters {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
+		grid-template-columns: repeat(4, 1fr);
 		gap: 8px;
 		padding-top: 4px;
 		border-top: 1px solid var(--line);
@@ -1109,6 +1124,34 @@
 		font-size: 12px;
 		padding: 5px 7px;
 		min-width: 0;
+	}
+
+	.mic-bar {
+		display: inline-flex;
+		gap: 2px;
+		align-items: flex-end;
+		height: 12px;
+	}
+
+	.mic-bar i {
+		display: block;
+		width: 5px;
+		height: 100%;
+		border-radius: 1px;
+		background: #1d2126;
+		transition: background 60ms linear;
+	}
+
+	.mic-bar i.on {
+		background: var(--accent);
+	}
+
+	.mic-bar i:nth-child(5).on {
+		background: #e0533d;
+	}
+
+	.mic-bar.silent i:first-child {
+		background: #3a2018;
 	}
 
 	.error {

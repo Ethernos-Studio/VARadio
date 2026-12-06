@@ -40,6 +40,15 @@ export class RadioAudio {
 	 */
 	underruns = 0;
 
+	/**
+	 * Peak of the last captured block, 0…1.
+	 *
+	 * Measured on the raw input, before the transmit mute, so it answers "is the
+	 * microphone delivering anything" without keying up. `getUserMedia` resolves
+	 * just as happily on a device that is handing back silence.
+	 */
+	micPeak = 0;
+
 	/** Called with each 20 ms block while transmitting. */
 	onFrame: ((samples: Int16Array) => void) | null = null;
 	/** Called when capture cannot start, with a message for the operator. */
@@ -127,8 +136,11 @@ export class RadioAudio {
 			const node = new AudioWorkletNode(this.context, 'mic-capture', {
 				processorOptions: { frameSize: 320, targetRate: SAMPLE_RATE }
 			});
-			node.port.onmessage = (event: MessageEvent<Int16Array>) => {
-				this.onFrame?.(event.data);
+			node.port.onmessage = (
+				event: MessageEvent<{ samples: Int16Array; peak: number }>
+			) => {
+				this.micPeak = event.data.peak;
+				this.onFrame?.(event.data.samples);
 			};
 			source.connect(node);
 			// A worklet with no destination is still pulled, but connecting to a

@@ -11,6 +11,10 @@ class MicCapture extends AudioWorkletProcessor {
 		super();
 		const frameSize = options?.processorOptions?.frameSize ?? 320;
 		this.frame = new Float32Array(frameSize);
+		// Accumulated across process() calls: a 320-sample frame spans two or
+		// three 128-sample render quanta, and a peak measured within one of them
+		// is not the frame's peak.
+		this.peak = 0;
 		this.position = 0;
 		this.muted = false;
 		this.targetRate = options?.processorOptions?.targetRate ?? 16000;
@@ -39,9 +43,17 @@ class MicCapture extends AudioWorkletProcessor {
 		if (!channel) return true;
 
 		for (let i = 0; i < channel.length; i += 1) {
+			// The meter reads the real input even while muted, so "is the
+			// microphone delivering anything at all" can be answered without
+			// transmitting — and without trusting getUserMedia, which succeeds
+			// just as happily on a device that is delivering silence.
+			const raw = channel[i];
+			const rawAbs = raw < 0 ? -raw : raw;
+			if (rawAbs > this.peak) this.peak = rawAbs;
+
 			// While not transmitting we still drain the buffer, so the first
 			// syllable after key-down is not stale audio from ten seconds ago.
-			let value = this.muted ? 0 : channel[i];
+			let value = this.muted ? 0 : raw;
 
 			if (this.ratio > 1.01) {
 				this.lowpass.z1 += this.lpCoeff * (value - this.lowpass.z1);
@@ -59,8 +71,9 @@ class MicCapture extends AudioWorkletProcessor {
 					const clamped = Math.max(-1, Math.min(1, this.frame[k]));
 					out[k] = Math.round(clamped * 32767);
 				}
-				this.port.postMessage(out, [out.buffer]);
+				this.port.postMessage({ samples: out, peak: this.peak }, [out.buffer]);
 				this.position = 0;
+				this.peak = 0;
 			}
 		}
 		return true;
