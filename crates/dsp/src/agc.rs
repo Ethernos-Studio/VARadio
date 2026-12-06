@@ -99,7 +99,17 @@ impl Agc {
 
         let wanted = (self.target / self.envelope.max(1e-6)).clamp(self.min_gain, self.max_gain);
         let gain_coeff = if wanted < self.gain {
-            self.attack
+            // A large overload is corrected immediately. The attack time is
+            // there to make gain changes inaudible, but it also means that a
+            // signal arriving 40 dB too loud spends the whole attack window
+            // hard against the output limit — which is a click, and the one
+            // thing an AGC exists to prevent. Anything more than 12 dB down is
+            // applied at once instead.
+            if wanted < self.gain * 0.25 {
+                0.0
+            } else {
+                self.attack
+            }
         } else {
             self.release
         };

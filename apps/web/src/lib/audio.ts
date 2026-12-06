@@ -65,13 +65,19 @@ export class RadioAudio {
 		return this.micNode !== null;
 	}
 
-	/** Open the audio device. Safe to call more than once. */
+	/**
+	 * Open the audio device for playback.
+	 *
+	 * No AudioWorklet here on purpose. A worklet is only needed to capture the
+	 * microphone, and `AudioContext.audioWorklet` does not exist outside a
+	 * secure context — so loading it here meant that opening the page over
+	 * `http://192.168.x.x` broke *playback* as well as the microphone.
+	 */
 	async start(): Promise<void> {
 		if (this.context) return;
 
 		const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
 		await context.resume();
-		await context.audioWorklet.addModule('/mic-worklet.js');
 
 		const gain = context.createGain();
 		gain.gain.value = 0.9;
@@ -98,7 +104,15 @@ export class RadioAudio {
 		await this.start();
 		if (!this.context || this.micNode) return;
 
+		if (!('audioWorklet' in this.context) || !this.context.audioWorklet) {
+			this.onError?.(
+				'这个地址不能使用麦克风：AudioWorklet 只在 HTTPS 或 localhost 下存在。收听不受影响。'
+			);
+			return;
+		}
+
 		try {
+			await this.context.audioWorklet.addModule('/mic-worklet.js');
 			const stream = await navigator.mediaDevices.getUserMedia({
 				audio: {
 					channelCount: 1,

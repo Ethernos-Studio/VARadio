@@ -99,6 +99,12 @@ async fn main() -> anyhow::Result<()> {
         "varadiod listening"
     );
     tracing::info!("handshake endpoint: ws://{local}/ws   health: http://{local}/healthz");
+    tracing::info!(
+        "urls: http://127.0.0.1:{port} (this machine, microphone works) · \
+         http://<lan-ip>:{port} (listen only) · https://<lan-ip>:<tls-port> (microphone works). \
+         8080 and 8443 are different schemes — https on the plain port fails with ERR_SSL_PROTOCOL_ERROR.",
+        port = local.port()
+    );
 
     if cfg!(debug_assertions) {
         tracing::warn!(

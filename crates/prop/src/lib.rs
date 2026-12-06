@@ -152,6 +152,16 @@ pub struct Link {
     pub delay_ms: f32,
 }
 
+/// Strongest signal a receiver front end can take before it compresses.
+///
+/// Two stations in the same place are a zero-length path, and free-space loss
+/// across zero kilometres is not a physical answer: it hands back a received
+/// power tens of decibels above anything an antenna could deliver. A real front
+/// end saturates long before that, so this is the most the simulation will ever
+/// pass to the audio chain. It is also what stops a co-located operator from
+/// hearing nothing but clipping.
+pub const MAX_RX_DBM: f32 = -20.0;
+
 /// Evaluate the path between two stations.
 pub fn link(
     tx: GeoPoint,
@@ -167,7 +177,7 @@ pub fn link(
     let path_loss_db = free_space_loss_db(freq_mhz, distance_km) + SKYWAVE_EXCESS_DB;
 
     let eirp_dbm = watts_to_dbm(tx_power_w) + tx_antenna.gain_dbi;
-    let rx_power_dbm = eirp_dbm - path_loss_db + rx_antenna.gain_dbi;
+    let rx_power_dbm = (eirp_dbm - path_loss_db + rx_antenna.gain_dbi).min(MAX_RX_DBM);
 
     // Round-trip path is twice the great circle; 1 ms per 150 km one way.
     let delay_ms = 2.0 * distance_km / 150.0;
