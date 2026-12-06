@@ -35,3 +35,6 @@ target/llvm-cov/
 
 # Local daemon logs
 *.log.err
+
+# Scratch space for the audio relay tool
+/build-tmp/
