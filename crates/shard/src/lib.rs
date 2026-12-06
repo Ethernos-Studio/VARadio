@@ -76,6 +76,8 @@ pub struct ContributorView {
     pub snr_db: f32,
     /// Emission mode.
     pub mode: Mode,
+    /// Great-circle path length, kilometres.
+    pub distance_km: f32,
 }
 
 /// Transmitter meter readings, computed from the actual envelope.
@@ -421,6 +423,7 @@ impl Shard {
                     level_dbm,
                     snr_db: level_dbm - noise_dbm,
                     mode: envelope.mode,
+                    distance_km: link.distance_km,
                 });
             }
 

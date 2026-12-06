@@ -65,8 +65,28 @@ cd apps/web && pnpm install && pnpm run dev      # http://localhost:5173
 
 ```bash
 cd apps/web && pnpm run build
-cargo run -p varadiod -- --static-dir apps/web/build   # http://127.0.0.1:8080
+cargo run --release -p varadiod -- --static-dir apps/web/build   # http://127.0.0.1:8080
 ```
+
+### 让手机也能用（局域网）
+
+```bash
+cargo run --release -p varadiod -- --bind 0.0.0.0:8080 \
+    --static-dir apps/web/build --beacon-audio data/audio/q1asa.s16le
+```
+
+手机和电脑连同一个 WiFi，打开 `http://<电脑的局域网 IP>:8080` 即可**收听**。
+第一次会有防火墙提示，或者用管理员 PowerShell 放行：
+
+```powershell
+New-NetFirewallRule -DisplayName 'VARadio (TCP 8080)' -Direction Inbound `
+    -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
+```
+
+> **手机只能听，不能发。** iOS 和 Android 都要求 *安全上下文* 才允许 `getUserMedia`，
+> 而 `http://192.168.x.x` 不算——只有 `https://` 和 `localhost` 算。
+> 页面会明确说明这一点，不会给你一个含糊的权限错误。
+> 要在手机上发射，需要一个证书（自签 + 在手机上信任根证书，或反向隧道）。
 
 ---
 

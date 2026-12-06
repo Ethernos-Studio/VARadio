@@ -165,6 +165,8 @@ pub struct Contributor {
     pub snr_db_x10: i32,
     /// Emission mode.
     pub mode: Mode,
+    /// Great-circle distance from the listener, in kilometres (0 = unknown).
+    pub distance_km: u32,
 }
 
 /// `RX_MIX_INFO` (0x0304, server → client) — who is inside the passband.
@@ -189,6 +191,7 @@ impl RxMixInfo {
             w.put_i64(4, i64::from(c.level_dbm));
             w.put_i64(5, i64::from(c.snr_db_x10));
             w.put_u64(6, u64::from(c.mode.as_u8()));
+            w.put_u32(7, c.distance_km);
             items.push(w.build());
         }
         let mut w = MapWriter::with_capacity(1);
@@ -213,6 +216,7 @@ impl RxMixInfo {
                     level_dbm: m.req_i64(4, "level_dbm")? as i32,
                     snr_db_x10: m.req_i64(5, "snr_db_x10")? as i32,
                     mode,
+                    distance_km: m.opt_u32(7, "distance_km")?.unwrap_or(0),
                 });
             }
         }

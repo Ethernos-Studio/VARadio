@@ -97,6 +97,8 @@ export interface Contributor {
 	levelDbm: number;
 	snrDbX10: number;
 	mode: number;
+	/** Great-circle distance from this station, kilometres. 0 means unknown. */
+	distanceKm: number;
 }
 
 export interface RxMixInfo {
@@ -263,7 +265,8 @@ export function decodeRxMixInfo(map: Map<number, CborValue>): RxMixInfo {
 				offsetHz: asNumber(required(m, 3, 'offset_hz'), 'offset_hz'),
 				levelDbm: asNumber(required(m, 4, 'level_dbm'), 'level_dbm'),
 				snrDbX10: asNumber(required(m, 5, 'snr_db_x10'), 'snr_db_x10'),
-				mode: asNumber(required(m, 6, 'mode'), 'mode')
+				mode: asNumber(required(m, 6, 'mode'), 'mode'),
+				distanceKm: optional(m, 7, (v) => asNumber(v, 'distance_km')) ?? 0
 			});
 		}
 	}

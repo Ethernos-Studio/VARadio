@@ -29,6 +29,7 @@ export class RadioAudio {
 	private gain: GainNode | null = null;
 	private nextStart = 0;
 	private sources = new Set<AudioBufferSourceNode>();
+	private visibilityHandler: (() => void) | null = null;
 
 	/**
 	 * How many times playback ran dry.
@@ -79,6 +80,17 @@ export class RadioAudio {
 		this.context = context;
 		this.gain = gain;
 		this.nextStart = context.currentTime;
+
+		// iOS suspends the audio graph when the page is backgrounded or a call
+		// comes in, and it does not always resume on its own.
+		if (typeof document !== 'undefined') {
+			this.visibilityHandler = () => {
+				if (document.visibilityState === 'visible' && this.context?.state === 'suspended') {
+					void this.context.resume();
+				}
+			};
+			document.addEventListener('visibilitychange', this.visibilityHandler);
+		}
 	}
 
 	/** Open the microphone, if the operator allowed it. */
@@ -166,6 +178,10 @@ export class RadioAudio {
 
 	/** Close the microphone and the audio device. */
 	async stop(): Promise<void> {
+		if (typeof document !== 'undefined' && this.visibilityHandler) {
+			document.removeEventListener('visibilitychange', this.visibilityHandler);
+			this.visibilityHandler = null;
+		}
 		for (const source of this.sources) {
 			try {
 				source.stop();

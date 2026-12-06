@@ -13,8 +13,6 @@
 		ontune: (hz: number) => void;
 	} = $props();
 
-	const SPECTRUM_HEIGHT = 160;
-	const WATERFALL_HEIGHT = 300;
 	const ROW_HEIGHT = 2;
 	/** dBm range the colour map covers. */
 	const FLOOR_DBM = -130;
@@ -66,7 +64,7 @@
 		if (!canvas) return;
 		const dpr = window.devicePixelRatio || 1;
 		const width = canvas.clientWidth || 640;
-		const height = SPECTRUM_HEIGHT;
+		const height = canvas.clientHeight || 160;
 		if (canvas.width !== Math.round(width * dpr)) {
 			canvas.width = Math.round(width * dpr);
 			canvas.height = Math.round(height * dpr);
@@ -169,7 +167,7 @@
 		if (!canvas || !spectrum) return;
 		const dpr = window.devicePixelRatio || 1;
 		const width = canvas.clientWidth || 640;
-		const height = WATERFALL_HEIGHT;
+		const height = canvas.clientHeight || 300;
 		if (canvas.width !== Math.round(width * dpr)) {
 			canvas.width = Math.round(width * dpr);
 			canvas.height = Math.round(height * dpr);
@@ -249,8 +247,8 @@
 	onpointercancel={onPointerUp}
 	onwheel={onWheel}
 >
-	<canvas bind:this={spectrumCanvas} style="height: {SPECTRUM_HEIGHT}px"></canvas>
-	<canvas bind:this={waterfallCanvas} class="waterfall" style="height: {WATERFALL_HEIGHT}px"
+	<canvas bind:this={spectrumCanvas} class="spectrum"></canvas>
+	<canvas bind:this={waterfallCanvas} class="waterfall"
 	></canvas>
 	{#if !spectrum}
 		<p class="idle">等待频谱…</p>
@@ -277,8 +275,25 @@
 		width: 100%;
 	}
 
+	/* Heights live in CSS so a phone gets a shorter scope without the canvas
+	   backing store and the drawn size disagreeing. */
+	.spectrum {
+		height: 160px;
+	}
+
 	.waterfall {
+		height: 300px;
 		border-top: 1px solid var(--line);
+	}
+
+	@media (max-width: 720px) {
+		.spectrum {
+			height: 110px;
+		}
+
+		.waterfall {
+			height: 190px;
+		}
 	}
 
 	.idle {

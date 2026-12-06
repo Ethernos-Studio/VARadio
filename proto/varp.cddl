@@ -277,6 +277,7 @@ contributor = {
    4: int,                   ; level_dbm at full modulation
    5: int,                   ; snr_db_x10
    6: mode,                  ; emission mode
+   7: uint,                  ; distance_km, 0 = unknown
 }
 
 ; ── 0x0305 TX_METER — server → client ───────────────────────────────────────

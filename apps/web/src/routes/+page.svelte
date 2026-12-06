@@ -77,8 +77,12 @@
 	let meter = $state<TxMeter | null>(null);
 	let entries = $state<LogEntry[]>([]);
 	let transmitting = $state(false);
-	let audioReady = $state(false);
-	let qthIndex = $state(0);
+	let playbackReady = $state(false);
+	let micReady = $state(false);
+	let micNote = $state('');
+	let qthLat = $state(31.2304);
+	let qthLon = $state(121.4737);
+	let qthPreset = $state(0);
 	let volume = $state(0.85);
 	let client: VarpClient | null = null;
 	let radioAudio = $state<RadioAudio | null>(null);
@@ -153,9 +157,30 @@
 		entries = [entry, ...entries].slice(0, 60);
 	}
 
+	/** Clamp to a real place on Earth and remember it across reloads. */
+	function applyQth() {
+		qthLat = Math.max(-90, Math.min(90, Number(qthLat) || 0));
+		qthLon = Math.max(-180, Math.min(180, Number(qthLon) || 0));
+		try {
+			localStorage.setItem('varadio.qth', JSON.stringify({ lat: qthLat, lon: qthLon }));
+		} catch {
+			// Private browsing; the position just will not persist.
+		}
+		client?.defineStation(authResult?.callsign ?? 'Q0XXX', qthLat, qthLon, 'dipole');
+	}
+
+	/** Fill the coordinates from a preset and apply them. */
+	function pickPreset(index: number) {
+		qthPreset = index;
+		const here = QTHS[index];
+		if (!here) return;
+		qthLat = here.lat;
+		qthLon = here.lon;
+		applyQth();
+	}
+
 	function announceStation() {
-		const here = QTHS[qthIndex] ?? QTHS[0]!;
-		client?.defineStation(authResult?.callsign ?? 'Q0XXX', here.lat, here.lon, 'dipole');
+		client?.defineStation(authResult?.callsign ?? 'Q0XXX', qthLat, qthLon, 'dipole');
 		client?.joinBand(band.id);
 	}
 
@@ -165,8 +190,9 @@
 		contributors = [];
 		rig = null;
 		meter = null;
-		if (qthIndex < 0) qthIndex = 0;
-		if (qthIndex >= QTHS.length) qthIndex = 0;
+		playbackReady = false;
+		micReady = false;
+		micNote = '';
 
 		client?.disconnect();
 		radioAudio = new RadioAudio();
@@ -175,7 +201,7 @@
 			if (transmitting) client?.sendAudio(samples);
 		};
 		radioAudio.onError = (message) => {
-			lastError = { code: 4200, message, recoverable: true };
+			micNote = message;
 		};
 
 		client = new VarpClient(
@@ -209,16 +235,34 @@
 		client.connect(url);
 	}
 
+	/**
+	 * Open audio on the first user gesture.
+	 *
+	 * Playback and the microphone have different requirements: playback only
+	 * needs the gesture, while the microphone needs a *secure context*. An
+	 * iPhone on `http://192.168.x.x` can therefore listen but not speak, and
+	 * saying so beats a generic permission error.
+	 */
 	async function beginAudio() {
-		if (!radioAudio || audioReady) return;
-		await radioAudio.start();
+		if (!radioAudio) return;
+		if (!playbackReady) {
+			await radioAudio.start();
+			playbackReady = true;
+		}
+		if (micReady) return;
+
+		if (typeof window !== 'undefined' && !window.isSecureContext) {
+			micNote = '这个地址不是安全上下文：手机浏览器要求 HTTPS 才能用麦克风，所以现在只能收听。';
+			return;
+		}
 		await radioAudio.startCapture();
-		audioReady = radioAudio.capturing;
+		micReady = radioAudio.capturing;
+		if (!micReady && !micNote) micNote = '麦克风未开启';
 	}
 
 	/** Start audio on the first user gesture; browsers require one. */
 	function ensureAudio() {
-		if (!audioReady && radioAudio && connState === 'ready') void beginAudio();
+		if (!playbackReady && radioAudio && connState === 'ready') void beginAudio();
 	}
 
 	function disconnect() {
@@ -227,7 +271,9 @@
 		client = null;
 		void radioAudio?.stop();
 		radioAudio = null;
-		audioReady = false;
+		playbackReady = false;
+		micReady = false;
+		micNote = '';
 	}
 
 	function pushRig(set: RigSet) {
@@ -313,9 +359,31 @@
 	}
 
 	onMount(() => {
-		// A different QTH per tab, so two browser windows are not co-located and
-		// the path loss is a real number rather than zero.
-		qthIndex = Math.floor(Math.random() * QTHS.length);
+		// Restore the operator's position, or pick a random preset so two tabs
+		// do not land on top of each other.
+		let restored = false;
+		try {
+			const saved = localStorage.getItem('varadio.qth');
+			if (saved) {
+				const parsed = JSON.parse(saved) as { lat?: unknown; lon?: unknown };
+				if (typeof parsed.lat === 'number' && typeof parsed.lon === 'number') {
+					qthLat = parsed.lat;
+					qthLon = parsed.lon;
+					qthPreset = -1;
+					restored = true;
+				}
+			}
+		} catch {
+			// No storage, no problem: fall through to a preset.
+		}
+		if (!restored) {
+			const index = Math.floor(Math.random() * QTHS.length);
+			const here = QTHS[index]!;
+			qthPreset = index;
+			qthLat = here.lat;
+			qthLon = here.lon;
+		}
+
 		// Connect immediately: receiving needs no permission, so the band is
 		// audible as soon as the operator touches the page.
 		connect();
@@ -378,6 +446,9 @@
 						<span class="offset">{contributor.offsetHz >= 0 ? '+' : ''}{contributor.offsetHz} Hz</span>
 						<span class="level">{contributor.levelDbm} dBm</span>
 						<span class="snr">SNR {(contributor.snrDbX10 / 10).toFixed(0)} dB</span>
+						{#if contributor.distanceKm > 0}
+							<span class="snr">{contributor.distanceKm} km</span>
+						{/if}
 					</span>
 				{/each}
 			{/if}
@@ -436,13 +507,45 @@
 
 			<div class="row">
 				<span class="caption">QTH</span>
+				<div class="coords">
+					<label>
+						<span>纬度</span>
+						<input
+							type="number"
+							step="0.0001"
+							min="-90"
+							max="90"
+							bind:value={qthLat}
+							onchange={() => {
+								qthPreset = -1;
+								applyQth();
+							}}
+						/>
+					</label>
+					<label>
+						<span>经度</span>
+						<input
+							type="number"
+							step="0.0001"
+							min="-180"
+							max="180"
+							bind:value={qthLon}
+							onchange={() => {
+								qthPreset = -1;
+								applyQth();
+							}}
+						/>
+					</label>
+				</div>
+			</div>
+
+			<div class="row">
+				<span class="caption">预设</span>
 				<select
-					value={qthIndex}
-					onchange={(e) => {
-						qthIndex = Number(e.currentTarget.value);
-						announceStation();
-					}}
+					value={qthPreset}
+					onchange={(e) => pickPreset(Number(e.currentTarget.value))}
 				>
+					<option value={-1}>自定义</option>
 					{#each QTHS as here, index (here.name)}
 						<option value={index}>{here.name}</option>
 					{/each}
@@ -510,10 +613,13 @@
 			</div>
 			<p class="hint">
 				服务端 <code>{welcome?.serverId ?? '—'}</code> · 音频
-				{audioReady && radioAudio ? `${(radioAudio.sampleRate / 1000).toFixed(1)} kHz` : '未开启'} ·
-				麦克风 {audioReady ? '已就绪' : '未开启'}{#if (radioAudio?.underruns ?? 0) > 0}
+				{playbackReady && radioAudio ? `${(radioAudio.sampleRate / 1000).toFixed(1)} kHz` : '未开启'} ·
+				麦克风 {micReady ? '已就绪' : '未开启'}{#if (radioAudio?.underruns ?? 0) > 0}
 					· 播放欠载 {radioAudio?.underruns} 次{/if}
 			</p>
+			{#if micNote}
+				<p class="notice">{micNote}</p>
+			{/if}
 			{#if lastError}
 				<p class="error"><b>{lastError.code}</b> {lastError.message}</p>
 			{/if}
@@ -951,6 +1057,44 @@
 		color: var(--text-dim);
 	}
 
+	.notice {
+		margin: 6px 0 0;
+		padding: 7px 9px;
+		border-radius: 6px;
+		border-left: 2px solid var(--accent-dim);
+		background: rgba(255, 176, 32, 0.05);
+		font-size: 11px;
+		line-height: 1.6;
+		color: #c79a4a;
+	}
+
+	.coords {
+		display: flex;
+		gap: 10px;
+		flex: 1;
+	}
+
+	.coords label {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.coords label span {
+		font-size: 10.5px;
+		color: var(--text-faint);
+		flex: none;
+	}
+
+	.coords input {
+		font-family: var(--mono);
+		font-size: 12px;
+		padding: 5px 7px;
+		min-width: 0;
+	}
+
 	.error {
 		margin: 0;
 		font-size: 11.5px;
@@ -1013,6 +1157,70 @@
 
 		.freq {
 			font-size: 22px;
+		}
+	}
+
+	@media (max-width: 720px) {
+		.top {
+			gap: 10px;
+			padding: 10px 12px;
+		}
+
+		.dial {
+			gap: 5px;
+			margin-left: 0;
+		}
+
+		.freq {
+			font-size: 21px;
+		}
+
+		.smeter {
+			margin-left: 0;
+		}
+
+		.status {
+			width: 100%;
+			max-width: none;
+		}
+
+		.layout {
+			padding: 10px;
+			gap: 10px;
+		}
+
+		.panel {
+			padding: 12px;
+			gap: 10px;
+		}
+
+		.segmented button {
+			padding: 10px 0;
+			font-size: 13px;
+		}
+
+		.chip-btn {
+			padding: 8px 11px;
+			font-size: 12px;
+		}
+
+		.ptt {
+			padding: 22px;
+			font-size: 17px;
+		}
+
+		.row select,
+		.row input:not(.slider) {
+			font-size: 13px;
+			padding: 8px 9px;
+		}
+
+		.coords label span {
+			display: none;
+		}
+
+		footer {
+			padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
 		}
 	}
 </style>

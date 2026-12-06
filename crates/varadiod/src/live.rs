@@ -268,6 +268,7 @@ impl Live {
                             level_dbm: c.level_dbm.round() as i32,
                             snr_db_x10: (c.snr_db * 10.0).round() as i32,
                             mode: c.mode,
+                            distance_km: c.distance_km.round() as u32,
                         })
                         .collect(),
                 });
