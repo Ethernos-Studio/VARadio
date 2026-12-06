@@ -31,6 +31,12 @@ struct Args {
     /// Close connections that stay silent for this many seconds.
     #[arg(long, default_value_t = 90, env = "VARADIO_IDLE_TIMEOUT_S")]
     idle_timeout_s: u64,
+
+    /// Raw PCM16 mono 16 kHz file for the house station to broadcast, on a
+    /// loop. Without it the station keys a test tone. Decode a recording with
+    /// `tools/decode-audio.py`, or point this at any `.s16le` you already have.
+    #[arg(long, env = "VARADIO_BEACON_AUDIO")]
+    beacon_audio: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -38,7 +44,22 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     init_tracing();
 
-    let state = AppState::new(&args.server_id, Duration::from_secs(args.idle_timeout_s));
+    let state = match &args.beacon_audio {
+        Some(path) => {
+            let audio = load_beacon_audio(path)?;
+            tracing::info!(
+                path = %path.display(),
+                seconds = audio.len() as f64 / f64::from(dsp::SAMPLE_RATE),
+                "house station will broadcast a recording"
+            );
+            AppState::with_beacon_audio(
+                &args.server_id,
+                Duration::from_secs(args.idle_timeout_s),
+                std::sync::Arc::new(audio),
+            )
+        }
+        None => AppState::new(&args.server_id, Duration::from_secs(args.idle_timeout_s)),
+    };
     let simulation = varadiod::spawn_simulation(state.clone());
     let router = varadiod::http::router(state, args.static_dir.clone());
 
@@ -77,6 +98,27 @@ async fn main() -> anyhow::Result<()> {
     simulation.abort();
     tracing::info!("varadiod stopped");
     Ok(())
+}
+
+/// Read a raw PCM16 little-endian, mono, 16 kHz file.
+///
+/// Raw rather than WAV on purpose: the decoder already produces exactly this,
+/// and a WAV parser would be another thing to get wrong. `tools/decode-audio.py`
+/// turns any recording into it.
+fn load_beacon_audio(path: &std::path::Path) -> anyhow::Result<Vec<i16>> {
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("failed to read beacon audio {}", path.display()))?;
+    if bytes.len() < 2 || bytes.len() % 2 != 0 {
+        anyhow::bail!(
+            "{} is not raw PCM16 ({} bytes; expected an even count)",
+            path.display(),
+            bytes.len()
+        );
+    }
+    Ok(bytes
+        .chunks_exact(2)
+        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+        .collect())
 }
 
 fn init_tracing() {

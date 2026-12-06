@@ -48,6 +48,17 @@ export class RadioAudio {
 		return this.context !== null;
 	}
 
+	/**
+	 * The rate the browser actually opened, in hertz.
+	 *
+	 * Asked for 16 kHz because that is what the protocol speaks; if the browser
+	 * refused, WebAudio resamples every buffer and the operator should be able
+	 * to see that rather than wonder why it sounds odd.
+	 */
+	get sampleRate(): number {
+		return this.context?.sampleRate ?? 0;
+	}
+
 	/** Whether the microphone is open and being captured. */
 	get capturing(): boolean {
 		return this.micNode !== null;

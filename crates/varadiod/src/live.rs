@@ -54,27 +54,46 @@ struct Inner {
 struct Beacon {
     station: StationId,
     phase: f32,
+    /// A recording to broadcast instead of a tone.
+    audio: Option<Arc<Vec<i16>>>,
+    /// Where the loop is, in samples.
+    position: usize,
 }
 
+/// Silence inserted between passes of the beacon recording, in seconds.
+const BEACON_GAP_SECONDS: u32 = 3;
+
 impl Beacon {
-    fn new(station: StationId) -> Self {
+    fn new(station: StationId, audio: Option<Arc<Vec<i16>>>) -> Self {
         Self {
             station,
             phase: 0.0,
+            audio,
+            position: 0,
         }
     }
 
-    /// A propagation beacon transmits a continuous carrier; it is not a QSO.
-    /// Keeping it keyed also means the first thing a new operator sees is a
-    /// signal rather than a noise floor they cannot interpret.
-    fn is_keyed(&self, _tick: u64) -> bool {
-        true
-    }
-
-    /// Generate one block of a 800 Hz note, with a short raised-cosine ramp so
-    /// keying does not click.
+    /// Generate one block, either from the loaded recording or from a note.
+    ///
+    /// A recording is looped with a gap of silence between passes, so it reads
+    /// as a station calling CQ and then listening rather than as a tape loop.
     fn block(&mut self) -> [i16; dsp::BLOCK] {
         let mut out = [0i16; dsp::BLOCK];
+
+        if let Some(audio) = &self.audio {
+            let gap = dsp::SAMPLE_RATE as usize * BEACON_GAP_SECONDS as usize;
+            let period = audio.len() + gap;
+            for sample in out.iter_mut() {
+                *sample = if self.position < audio.len() {
+                    audio[self.position]
+                } else {
+                    0
+                };
+                self.position = (self.position + 1) % period;
+            }
+            return out;
+        }
+
         let step = 2.0 * std::f32::consts::PI * 800.0 / dsp::SAMPLE_RATE as f32;
         for (index, sample) in out.iter_mut().enumerate() {
             let ramp = (index as f32 / 48.0).min(1.0);
@@ -90,8 +109,15 @@ impl Beacon {
 }
 
 impl Live {
-    /// Build a band with a deterministic noise seed.
+    /// Build a band with a deterministic noise seed and a house station that
+    /// plays a tone.
     pub fn new(seed: u64) -> Arc<Live> {
+        Self::with_beacon_audio(seed, None)
+    }
+
+    /// Build a band whose house station broadcasts `audio` (16 kHz mono PCM16)
+    /// instead of a tone, looping it with a pause between passes.
+    pub fn with_beacon_audio(seed: u64, audio: Option<Arc<Vec<i16>>>) -> Arc<Live> {
         let mut shard = Shard::new(seed);
         let station = shard.add_station("Q1VAR");
         if let Some(beacon) = shard.station_mut(station) {
@@ -99,7 +125,10 @@ impl Live {
             beacon.rig.apply(&varp::RigSet {
                 rx_freq_hz: Some(7_030_000),
                 mode: Some(varp::Mode::Lsb),
-                power_w: Some(25),
+                // A hundred watts and a dipole: an ordinary station, and enough
+                // that the thing an operator hears is the audio path rather
+                // than a noise floor with speech somewhere inside it.
+                power_w: Some(100),
                 filter_bw_hz: Some(2400),
                 ..varp::RigSet::default()
             });
@@ -109,7 +138,7 @@ impl Live {
                 shard,
                 links: HashMap::new(),
                 ticks: 0,
-                beacon: Beacon::new(station),
+                beacon: Beacon::new(station, audio),
             }),
         })
     }
@@ -175,15 +204,15 @@ impl Live {
         let sim_time_us = now_us();
 
         // Key the house station before the shard runs, so it is just another
-        // transmitter as far as the mixer is concerned.
+        // transmitter as far as the mixer is concerned. It stays keyed: the
+        // recording carries its own pauses, and a keyed transmitter with a
+        // silent envelope radiates nothing.
+        let block = beacon.block();
         if let Some(station) = shard.station_mut(beacon.station) {
-            let keyed = beacon.is_keyed(tick_index);
-            if station.ptt != keyed {
-                station.set_ptt(keyed);
+            if !station.ptt {
+                station.set_ptt(true);
             }
-            if keyed {
-                station.push_mic(&beacon.block());
-            }
+            station.push_mic(&block);
         }
 
         let outputs = shard.tick();

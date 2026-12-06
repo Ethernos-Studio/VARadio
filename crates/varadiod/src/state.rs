@@ -35,12 +35,30 @@ pub struct AppState {
 impl AppState {
     /// Build the state for a freshly started daemon.
     pub fn new(server_id: impl Into<String>, idle_timeout: Duration) -> Self {
+        Self::build(server_id, idle_timeout, None)
+    }
+
+    /// Build the state with a house station that broadcasts `audio`
+    /// (16 kHz mono PCM16) instead of a test tone.
+    pub fn with_beacon_audio(
+        server_id: impl Into<String>,
+        idle_timeout: Duration,
+        audio: Arc<Vec<i16>>,
+    ) -> Self {
+        Self::build(server_id, idle_timeout, Some(audio))
+    }
+
+    fn build(
+        server_id: impl Into<String>,
+        idle_timeout: Duration,
+        beacon: Option<Arc<Vec<i16>>>,
+    ) -> Self {
         Self {
             server_id: Arc::from(server_id.into()),
             server_version: env!("CARGO_PKG_VERSION"),
             started: Instant::now(),
             idle_timeout,
-            live: Live::new(0x5EED_1234_ABCD_0001),
+            live: Live::with_beacon_audio(0x5EED_1234_ABCD_0001, beacon),
             connections: Arc::new(AtomicU64::new(0)),
             sessions: Arc::new(AtomicU64::new(0)),
         }

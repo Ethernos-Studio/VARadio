@@ -372,11 +372,12 @@
 				<span class="quiet">只有噪声</span>
 			{:else}
 				{#each contributors as contributor (contributor.stationId)}
-					<span class="chip" class:muted={contributor.snrDbX10 < 60}>
+					<span class="chip" class:muted={contributor.snrDbX10 < 120}>
 						<b>{contributor.callsign}</b>
 						{modeName(contributor.mode)}
 						<span class="offset">{contributor.offsetHz >= 0 ? '+' : ''}{contributor.offsetHz} Hz</span>
 						<span class="level">{contributor.levelDbm} dBm</span>
+						<span class="snr">SNR {(contributor.snrDbX10 / 10).toFixed(0)} dB</span>
 					</span>
 				{/each}
 			{/if}
@@ -508,7 +509,8 @@
 				<button onclick={disconnect} disabled={connState === 'idle'}>断开</button>
 			</div>
 			<p class="hint">
-				服务端 <code>{welcome?.serverId ?? '—'}</code> · 采样 {welcome ? '16 kHz' : '—'} ·
+				服务端 <code>{welcome?.serverId ?? '—'}</code> · 音频
+				{audioReady && radioAudio ? `${(radioAudio.sampleRate / 1000).toFixed(1)} kHz` : '未开启'} ·
 				麦克风 {audioReady ? '已就绪' : '未开启'}{#if (radioAudio?.underruns ?? 0) > 0}
 					· 播放欠载 {radioAudio?.underruns} 次{/if}
 			</p>
@@ -769,6 +771,11 @@
 
 	.chip .level {
 		color: var(--text);
+	}
+
+	.chip .snr {
+		color: var(--text-faint);
+		font-size: 10.5px;
 	}
 
 	.panel {
