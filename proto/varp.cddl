@@ -1,0 +1,184 @@
+;
+; varp.cddl — VARadio Protocol v0.1
+;
+; This file is the authoritative schema for every VARP *payload*.
+; It is exercised by CI (`cargo test -p varp`) and is the document a third
+; party implements against when writing a client in another language.
+;
+; ── Layering ────────────────────────────────────────────────────────────────
+;
+; VARP is a fixed binary header followed by a CBOR payload. The header is NOT
+; CBOR — it is a byte-packed little-endian struct, because it must be cheap to
+; parse at 50 frames/second per stream and must be analysable by a packet
+; capture without a CBOR decoder.
+;
+;      offset  size  field
+;      ------  ----  ---------------------------------------------
+;        0      1    magic          0x56 ('V')
+;        1      1    version        protocol major (1)
+;        2      2    type           u16 LE — see the registry below
+;        4      2    flags          u16 LE — see `header-flags`
+;        6      2    stream_id      u16 LE — 0 = control
+;        8      4    seq            u32 LE — per stream, monotonic
+;       12      8    sim_time_us    u64 LE — simulation clock, UTC µs
+;       20      4    payload_len    u32 LE — 0 .. 1048576
+;
+; ── Evolution rules (protocol §4.9) ─────────────────────────────────────────
+;
+;   * Integer map keys are never reused. A removed key becomes a tombstone.
+;   * Enums only append; existing values never change meaning.
+;   * New fields use new keys and are optional (`?`).
+;   * Unknown *types* are ignored unless the frame carries MUST_UNDERSTAND.
+;
+
+start = varp-payload
+
+varp-payload = hello
+             / welcome
+             / auth
+             / auth-result
+             / bye
+             / error
+             / ping
+             / pong
+
+; ── Shared scalars ──────────────────────────────────────────────────────────
+
+version = 1
+
+profile = 0        ; THIN      — server demodulates, Opus downstream
+        / 1        ; STANDARD  — server demodulates, PCM16 downstream
+        / 2        ; IQ        — server ships complex baseband
+
+; Error code ranges: 1xxx protocol, 2xxx regulatory, 3xxx operational,
+;                    4xxx capacity.
+error-code = 1001   ; PROTO_MISMATCH
+           / 1002   ; CAP_MISSING
+           / 1003   ; AUTH_FAILED
+           / 1004   ; BAD_PAYLOAD
+           / 1005   ; BAD_STATE
+           / 2001   ; BAND_UNKNOWN
+           / 2002   ; NO_PRIVILEGE
+           / 2003   ; FREQ_OUT_OF_BAND
+           / 2004   ; POWER_EXCEEDED
+           / 3001   ; PTT_RATE_LIMITED
+           / 3002   ; TX_INHIBITED
+           / 4001   ; SHARD_UNAVAILABLE
+           / 4002   ; OVER_CAPACITY
+           / uint   ; forward-compatible: unknown codes are surfaced, not fatal
+
+callsign = tstr .regexp "[A-Z0-9]{3,10}"
+locale   = tstr .regexp "[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*"
+
+; ── 0x0101 HELLO — client → server ──────────────────────────────────────────
+
+hello = {
+   1: uint .le 255,          ; proto_major
+   2: uint .le 255,          ; proto_minor
+   3: tstr .size (1..64),    ; client_name
+   4: tstr .size (1..64),    ; client_version
+   5: uint,                  ; capabilities — 64-bit bitmap, bits >= 18 reserved
+   6: [+ transport],         ; transports, most preferred first
+   7: profile,
+   8: locale,                ; OPTIONAL
+}
+
+transport = "wss" / "tcp" / "udp" / "quic" / "ipc"
+
+; ── 0x0102 WELCOME — server → client ────────────────────────────────────────
+
+welcome = {
+   1: tstr .size (1..128),   ; server_id
+   2: tstr .size (1..64),    ; server_version
+   3: uint .le 255,          ; proto_major
+   4: uint .le 255,          ; proto_minor
+   5: uint,                  ; capabilities
+   6: uint,                  ; sim_epoch_us — simulation clock, UTC µs
+   7: int,                   ; sim_offset_s — sim time − wall clock, seconds
+   8: uint,                  ; session_id
+   9: limits,
+}
+
+limits = {
+   1: uint,                  ; max_bands_per_session
+   2: uint,                  ; max_tx_power_w
+   3: uint,                  ; audio_bitrate_max (bits/s)
+   4: uint,                  ; ptt_min_interval_ms
+}
+
+; ── 0x0103 AUTH — client → server ───────────────────────────────────────────
+
+auth = {
+   1: tstr,                  ; token — empty string means "guest"
+}
+
+; ── 0x0104 AUTH_RESULT — server → client ────────────────────────────────────
+
+auth-result = {
+   1: bool,                  ; ok — may this session transmit?
+   2: tstr,                  ; user_id
+   3: callsign,              ; callsign bound to the session
+   4: callsign-policy,
+   5: tstr,                  ; OPTIONAL detail
+}
+
+callsign-policy = "virtual-q"   ; default: Q-prefix, never collides with a real ham
+                / "registered"  ; user-chosen, checked against the registry
+                / "verified"    ; proven with LoTW/QRZ
+
+; ── 0x0105 BYE — either direction ───────────────────────────────────────────
+
+bye = {
+   1: bye-reason,
+}
+
+bye-reason = "shutdown"        ; server going down
+           / "idle"            ; timeout
+           / "protocol-error"  ; unrecoverable framing problem
+           / "superseded"      ; the same callsign connected elsewhere
+           / "client-quit"
+           / tstr              ; forward-compatible
+
+; ── 0x0106 ERROR — server → client ──────────────────────────────────────────
+
+error = {
+   1: error-code,
+   2: tstr,                  ; message
+   3: bool,                  ; recoverable — may the session continue?
+   4: tstr,                  ; OPTIONAL detail
+}
+
+; ── 0x0107 PING / 0x0108 PONG — either direction ────────────────────────────
+
+ping = {
+   1: uint,                  ; t0_us — sender's monotonic clock
+}
+
+pong = {
+   1: uint,                  ; t0_us — echoed verbatim
+   2: uint,                  ; t1_us — server simulation clock at reply
+}
+
+; ── Reserved for v0.1 milestone 1+ (declared, not yet encoded) ──────────────
+;
+; These types are registered so that implementations can allocate stream ids
+; and log them. Their payload schemas land with their milestones; until then a
+; v0.1 peer carries them as opaque bytes (see `Message::Unknown`).
+;
+;   0x0201 STATION_DEFINE    callsign, licence class, region, lat/lon, antenna
+;   0x0202 RIG_SET           rx/tx freq, mode, filter, AGC, RIT/XIT, power, …
+;   0x0203 RIG_STATE         authoritative echo, including clamped values
+;   0x0204 PTT               on/off + source
+;   0x0205 VFO_SELECT        A/B, dual watch
+;   0x0206 BAND_JOIN         0x0207 BAND_LEAVE   0x0208 BAND_PLAN
+;   0x0301 RX_AUDIO          0x0302 TX_AUDIO     0x0303 AUDIO_CONFIG
+;   0x0304 RX_MIX_INFO       0x0305 TX_METER     0x0306 SIDETONE
+;   0x0307 RX_IQ
+;   0x0401 SPECTRUM          0x0402 SPECTRUM_CONFIG
+;   0x0501 STATION_JOINED    0x0502 STATION_LEFT 0x0503 SPOT
+;   0x0504 QSO_EVENT         0x0505 REPEATER_INFO 0x0506 WARNING
+;   0x0507 CHAT_TEXT         0x0510 SCENARIO
+;   0x0601..0x0605           FT8_DECODE_REQ/RES, FT8_ENCODE_REQ/RES, APRS_PACKET
+;   0x0701 PROP_REPORT       0x0702 BAND_CONDITIONS
+;   0x0703 NOISE_FLOOR       0x0704 TIME_SYNC
+;   0x0801 COACH_HINT        0x0802 SKILL_SCORE

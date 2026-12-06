@@ -1,0 +1,37 @@
+# Rust
+/target
+**/*.rs.bk
+
+# Node
+node_modules/
+**/node_modules/
+.svelte-kit/
+**/.svelte-kit/
+apps/web/build/
+apps/web/.vite/
+apps/desktop/src-tauri/target/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Logs & runtime
+*.log
+/varadio-data/
+tmp/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Coverage
+*.profraw
+lcov.info
+target/llvm-cov/
+
+# Local daemon logs
+*.log.err

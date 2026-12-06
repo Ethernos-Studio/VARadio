@@ -1,0 +1,30 @@
+# Local development stack.
+#
+#   docker compose -f deploy/compose.dev.yml up --build
+#   open http://127.0.0.1:8080
+#
+# One container: the daemon serves both the API/WebSocket endpoint and the
+# prebuilt web client. Band shards, Postgres and Redis join this file in M2.
+
+name: varadio-dev
+
+services:
+  varadiod:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: varadio/varadiod:dev
+    container_name: varadio-dev
+    ports:
+      - "8080:8080"
+    environment:
+      VARADIO_SERVER_ID: varadio-docker
+      VARADIO_IDLE_TIMEOUT_S: "90"
+      RUST_LOG: varadiod=info,varp=debug
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

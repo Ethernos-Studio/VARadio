@@ -1,0 +1,86 @@
+//! `varadiod` — the VARadio simulation daemon.
+//!
+//! M0 scope: the transport, the handshake, the clock and the health surface.
+//! No audio, no propagation, no bands — those are M1 and M2. What ships here is
+//! the pipe every later milestone pushes samples through.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::Context;
+use clap::Parser;
+use tracing_subscriber::EnvFilter;
+use varadiod::AppState;
+
+#[derive(Debug, Parser)]
+#[command(name = "varadiod", version, about = "VARadio simulation daemon")]
+struct Args {
+    /// Address to listen on.
+    #[arg(long, short, default_value = "127.0.0.1:8080", env = "VARADIO_BIND")]
+    bind: SocketAddr,
+
+    /// Stable identity reported in `WELCOME`.
+    #[arg(long, default_value = "varadio-dev", env = "VARADIO_SERVER_ID")]
+    server_id: String,
+
+    /// Serve the built web client from this directory (e.g. `apps/web/build`).
+    #[arg(long, env = "VARADIO_STATIC_DIR")]
+    static_dir: Option<PathBuf>,
+
+    /// Close connections that stay silent for this many seconds.
+    #[arg(long, default_value_t = 90, env = "VARADIO_IDLE_TIMEOUT_S")]
+    idle_timeout_s: u64,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    init_tracing();
+
+    let state = AppState::new(&args.server_id, Duration::from_secs(args.idle_timeout_s));
+    let router = varadiod::http::router(state, args.static_dir.clone());
+
+    let listener = tokio::net::TcpListener::bind(args.bind)
+        .await
+        .with_context(|| format!("failed to bind {}", args.bind))?;
+    let local = listener
+        .local_addr()
+        .context("failed to read the bound address")?;
+
+    tracing::info!(
+        server_id = %args.server_id,
+        version = varadiod::VERSION,
+        proto = varp::PROTO_ID,
+        %local,
+        static_dir = args.static_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "-".into()),
+        idle_timeout_s = args.idle_timeout_s,
+        "varadiod listening"
+    );
+    tracing::info!("handshake endpoint: ws://{local}/ws   health: http://{local}/healthz");
+
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+
+    tracing::info!("varadiod stopped");
+    Ok(())
+}
+
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("varadiod=info,varp=info,tower_http=warn"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .compact()
+        .init();
+}
+
+/// Resolve on Ctrl-C so the listener drains instead of being torn down.
+async fn shutdown_signal() {
+    if let Err(err) = tokio::signal::ctrl_c().await {
+        tracing::error!(error = %err, "failed to install the Ctrl-C handler");
+    }
+    tracing::info!("shutdown signal received");
+}
