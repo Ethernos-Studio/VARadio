@@ -9,11 +9,18 @@
 
 const SAMPLE_RATE = 16_000;
 
-/** How far ahead of the clock playback is scheduled. */
-const TARGET_LEAD_S = 0.08;
+/**
+ * How far ahead of the audio clock playback is scheduled.
+ *
+ * This is the entire jitter buffer. Too small and any scheduling hiccup is an
+ * audible gap; too large and the operator talks over people. 120 ms is the
+ * same order as the end-to-end budget and survives a browser's 4 ms timer
+ * clamp with room to spare.
+ */
+const TARGET_LEAD_S = 0.12;
 
-/** If the queue drifts further behind than this, snap forward instead. */
-const MAX_LEAD_S = 0.25;
+/** Beyond this the queue is drifting away from real time and must be cut. */
+const MAX_LEAD_S = 0.4;
 
 export class RadioAudio {
 	private context: AudioContext | null = null;
@@ -22,6 +29,15 @@ export class RadioAudio {
 	private gain: GainNode | null = null;
 	private nextStart = 0;
 	private sources = new Set<AudioBufferSourceNode>();
+
+	/**
+	 * How many times playback ran dry.
+	 *
+	 * Surfaced in the UI because "it sounds choppy" has two very different
+	 * causes — a slow server and a starved client — and this number tells them
+	 * apart in one glance.
+	 */
+	underruns = 0;
 
 	/** Called with each 20 ms block while transmitting. */
 	onFrame: ((samples: Int16Array) => void) | null = null;
@@ -72,7 +88,7 @@ export class RadioAudio {
 			this.micStream = stream;
 			const source = this.context.createMediaStreamSource(stream);
 			const node = new AudioWorkletNode(this.context, 'mic-capture', {
-				processorOptions: { frameSize: 320 }
+				processorOptions: { frameSize: 320, targetRate: SAMPLE_RATE }
 			});
 			node.port.onmessage = (event: MessageEvent<Int16Array>) => {
 				this.onFrame?.(event.data);
@@ -114,10 +130,20 @@ export class RadioAudio {
 		this.sources.add(source);
 
 		const now = context.currentTime;
-		// Re-arm when the queue has starved or drifted too far ahead.
-		if (this.nextStart < now + TARGET_LEAD_S * 0.5 || this.nextStart > now + MAX_LEAD_S) {
+
+		// Only re-arm when the buffer has actually run dry. Re-arming whenever
+		// the queue merely got *short* punches a silence gap into the audio
+		// every time the scheduler hiccups, and a link that keeps hiccuping
+		// turns into a crackle that no amount of DSP can fix.
+		if (this.nextStart < now) {
+			this.underruns += 1;
+			this.nextStart = now + TARGET_LEAD_S;
+		} else if (this.nextStart > now + MAX_LEAD_S) {
+			// The tab was throttled or frames arrived in a burst: drop the
+			// backlog rather than drift further behind real time.
 			this.nextStart = now + TARGET_LEAD_S;
 		}
+
 		source.start(this.nextStart);
 		this.nextStart += samples.length / SAMPLE_RATE;
 	}

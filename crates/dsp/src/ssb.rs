@@ -68,9 +68,18 @@ impl Default for AnalyticSignal {
 }
 
 /// SSB modulator: microphone audio to complex envelope.
+///
+/// The voice band is shaped **here**, in the transmitter, not in the receiver.
+/// That is what a real rig does — the microphone amplifier is where the
+/// 300 Hz…3 kHz bandpass lives — and it matters for more than bookkeeping: a
+/// biquad high-pass in the receive path has several milliseconds of group delay
+/// around its corner, which spreads the voice band in time. A pure tone cannot
+/// hear that; speech turns hollow.
 #[derive(Debug, Clone)]
 pub struct SsbModulator {
     analytic: AnalyticSignal,
+    highpass: Biquad,
+    lowpass: Biquad,
     upper: bool,
 }
 
@@ -79,6 +88,8 @@ impl SsbModulator {
     pub fn new(upper: bool) -> Self {
         Self {
             analytic: AnalyticSignal::new(),
+            highpass: Biquad::highpass(300.0, 0.707, SAMPLE_RATE as f32),
+            lowpass: Biquad::lowpass(2900.0, 0.707, SAMPLE_RATE as f32),
             upper,
         }
     }
@@ -96,6 +107,8 @@ impl SsbModulator {
     /// Clear the filter state at the start of a transmission.
     pub fn reset(&mut self) {
         self.analytic.reset();
+        self.highpass.reset();
+        self.lowpass.reset();
     }
 
     /// Modulate a block.
@@ -105,7 +118,8 @@ impl SsbModulator {
     /// gain belongs.
     pub fn process(&mut self, input: &[f32], output: &mut [Complex]) {
         for (sample, out) in input.iter().zip(output.iter_mut()) {
-            let analytic = self.analytic.process(*sample);
+            let shaped = self.lowpass.process(self.highpass.process(*sample));
+            let analytic = self.analytic.process(shaped);
             *out = if self.upper {
                 analytic
             } else {
@@ -116,12 +130,14 @@ impl SsbModulator {
 }
 
 /// SSB demodulator: complex envelope to audio.
+///
+/// The receiver does exactly one thing to the signal: a linear-phase channel
+/// filter, then the real part — which is what a product detector does. No audio
+/// band-shaping, because that belongs upstream in the transmitter.
 #[derive(Debug, Clone)]
 pub struct SsbDemodulator {
     channel_i: Fir,
     channel_q: Fir,
-    audio_highpass: Biquad,
-    audio_lowpass: Biquad,
     bandwidth_hz: u32,
 }
 
@@ -134,8 +150,6 @@ impl SsbDemodulator {
         let mut this = Self {
             channel_i: Fir::new(vec![0.0]),
             channel_q: Fir::new(vec![0.0]),
-            audio_highpass: Biquad::highpass(250.0, 0.707, SAMPLE_RATE as f32),
-            audio_lowpass: Biquad::lowpass(2700.0, 0.707, SAMPLE_RATE as f32),
             bandwidth_hz: 0,
         };
         this.set_bandwidth(bandwidth_hz);
@@ -149,9 +163,10 @@ impl SsbDemodulator {
 
     /// Retune the channel filter.
     ///
-    /// The passband is placed where an SSB signal actually sits: on one side of
-    /// the carrier, starting a few hundred hertz up. A symmetric low-pass
-    /// centred on the carrier would chop the top of the voice.
+    /// A linear-phase FIR: constant group delay across the whole voice band, so
+    /// the waveform that was transmitted is the waveform that comes out. The
+    /// only shaping is the bandwidth, which is the operator's choice and should
+    /// be the only thing between them and the signal.
     pub fn set_bandwidth(&mut self, bandwidth_hz: u32) {
         let bandwidth = bandwidth_hz.clamp(500, MAX_BANDWIDTH_HZ);
         if bandwidth == self.bandwidth_hz {
@@ -164,15 +179,12 @@ impl SsbDemodulator {
         // Symmetric, so delay order equals chronological order.
         self.channel_i = Fir::new(taps.clone());
         self.channel_q = Fir::new(taps);
-        self.audio_lowpass = Biquad::lowpass(cutoff, 0.707, SAMPLE_RATE as f32);
     }
 
     /// Clear state.
     pub fn reset(&mut self) {
         self.channel_i.reset();
         self.channel_q.reset();
-        self.audio_highpass.reset();
-        self.audio_lowpass.reset();
     }
 
     /// Demodulate a block.
@@ -187,8 +199,8 @@ impl SsbDemodulator {
             let i = self.channel_i.process(sample.re);
             let q = self.channel_q.process(sample.im);
             power += i * i + q * q;
-            let audio = self.audio_lowpass.process(self.audio_highpass.process(i));
-            *out = audio;
+            // A product detector: the real part of the filtered envelope.
+            *out = i;
         }
         if input.is_empty() {
             0.0

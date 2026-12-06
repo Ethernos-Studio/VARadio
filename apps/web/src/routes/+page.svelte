@@ -81,7 +81,7 @@
 	let qthIndex = $state(0);
 	let volume = $state(0.85);
 	let client: VarpClient | null = null;
-	let radioAudio: RadioAudio | null = null;
+	let radioAudio = $state<RadioAudio | null>(null);
 
 	const band = $derived(
 		BANDS.find(
@@ -509,7 +509,8 @@
 			</div>
 			<p class="hint">
 				服务端 <code>{welcome?.serverId ?? '—'}</code> · 采样 {welcome ? '16 kHz' : '—'} ·
-				麦克风 {audioReady ? '已就绪' : '未开启'}
+				麦克风 {audioReady ? '已就绪' : '未开启'}{#if (radioAudio?.underruns ?? 0) > 0}
+					· 播放欠载 {radioAudio?.underruns} 次{/if}
 			</p>
 			{#if lastError}
 				<p class="error"><b>{lastError.code}</b> {lastError.message}</p>

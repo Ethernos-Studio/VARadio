@@ -13,6 +13,19 @@ class MicCapture extends AudioWorkletProcessor {
 		this.frame = new Float32Array(frameSize);
 		this.position = 0;
 		this.muted = false;
+		this.targetRate = options?.processorOptions?.targetRate ?? 16000;
+
+		// The protocol speaks 16 kHz. Browsers are asked to open the context at
+		// that rate, but a context that refuses would otherwise send 48 kHz
+		// audio labelled as 16 kHz — which plays back three times too slow and
+		// an octave low. Decimate instead of lying.
+		this.ratio = sampleRate / this.targetRate;
+		this.decimPos = 0;
+		this.lowpass = { z1: 0, z2: 0 };
+		// A one-pole low-pass at a third of the output rate tames aliasing
+		// before decimation. Only engaged when decimation is actually needed.
+		this.lpCoeff = this.ratio > 1.01 ? 1 - Math.exp((-2 * Math.PI * (this.targetRate / 2.5)) / sampleRate) : 0;
+
 		this.port.onmessage = (event) => {
 			if (event.data === 'mute') this.muted = true;
 			if (event.data === 'unmute') this.muted = false;
@@ -28,7 +41,17 @@ class MicCapture extends AudioWorkletProcessor {
 		for (let i = 0; i < channel.length; i += 1) {
 			// While not transmitting we still drain the buffer, so the first
 			// syllable after key-down is not stale audio from ten seconds ago.
-			this.frame[this.position] = this.muted ? 0 : channel[i];
+			let value = this.muted ? 0 : channel[i];
+
+			if (this.ratio > 1.01) {
+				this.lowpass.z1 += this.lpCoeff * (value - this.lowpass.z1);
+				value = this.lowpass.z1;
+				this.decimPos += 1;
+				if (this.decimPos < this.ratio) continue;
+				this.decimPos -= this.ratio;
+			}
+
+			this.frame[this.position] = value;
 			this.position += 1;
 			if (this.position === this.frame.length) {
 				const out = new Int16Array(this.frame.length);

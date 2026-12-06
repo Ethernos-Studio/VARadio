@@ -152,6 +152,15 @@ impl Live {
         self.inner.lock().expect("live lock poisoned").shard.len()
     }
 
+    /// How many 20 ms blocks have been simulated.
+    ///
+    /// Compared against uptime this says whether the simulation is keeping
+    /// real time. If it is not, listeners hear gaps, and a waterfall that
+    /// stutters is the first symptom.
+    pub fn ticks(&self) -> u64 {
+        self.inner.lock().expect("live lock poisoned").ticks
+    }
+
     /// Advance the simulation and push frames to every attached session.
     pub fn tick(&self) {
         let mut guard = self.inner.lock().expect("live lock poisoned");

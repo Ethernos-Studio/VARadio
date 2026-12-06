@@ -40,14 +40,21 @@ impl Agc {
     /// Create an AGC at `sample_rate`.
     pub fn new(speed: AgcSpeed, sample_rate: f32) -> Self {
         let (attack_s, release_s) = speed.times();
+        let max_gain = 1.0;
         Self {
             attack: smoothing(attack_s, sample_rate),
             release: smoothing(release_s, sample_rate),
             envelope: 0.0,
-            gain: 1.0,
+            // A receiver's gain lives in the IF strip, not in the AGC: the AGC
+            // only ever takes gain *away*. Letting it amplify as well would
+            // mean the noise floor on a quiet band gets dragged up to the same
+            // level as a signal, which is exactly the hiss nobody wants.
+            gain: max_gain,
             target: 0.30,
-            max_gain: 1000.0,
-            min_gain: 0.01,
+            max_gain,
+            // A station in your own city can be a hundred decibels over the
+            // noise floor, so attenuation has to go deep.
+            min_gain: 1.0e-5,
             enabled: true,
         }
     }
@@ -70,10 +77,10 @@ impl Agc {
         20.0 * self.gain.max(1e-6).log10()
     }
 
-    /// Clear the envelope so a new transmission starts from unity gain.
+    /// Clear the envelope so a new transmission starts from maximum gain.
     pub fn reset(&mut self) {
         self.envelope = 0.0;
-        self.gain = 1.0;
+        self.gain = self.max_gain;
     }
 
     /// Process one sample.
@@ -122,7 +129,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quiet_signal_is_lifted_towards_the_target() {
+    fn a_quiet_signal_is_left_at_unity() {
+        // The AGC only ever attenuates: all the gain lives in the IF strip, so
+        // a signal below the target passes through untouched. An AGC that also
+        // amplified would drag the noise floor up to the target and every quiet
+        // band would hiss at full volume.
         let mut agc = Agc::new(AgcSpeed::Fast, 16_000.0);
         let mut peak = 0.0f32;
         let mut phase = 0.0f32;
@@ -131,10 +142,11 @@ mod tests {
             let y = agc.process(0.01 * phase.sin());
             peak = peak.max(y.abs());
         }
-        // 0.01 in, target 0.3 out: the AGC should be adding about 30 dB.
-        assert!(peak > 0.2, "AGC did not lift a quiet signal, peak {peak}");
-        assert!(peak <= 1.0);
-        assert!(agc.gain_db() > 25.0, "gain {}", agc.gain_db());
+        assert!(
+            (peak - 0.01).abs() < 0.002,
+            "quiet signal was changed, peak {peak}"
+        );
+        assert!(agc.gain_db().abs() < 0.5, "gain {} dB", agc.gain_db());
     }
 
     #[test]

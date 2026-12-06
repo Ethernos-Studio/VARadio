@@ -50,8 +50,11 @@
 
 ## 快速开始
 
+> **用 release 构建。** debug 构建的 DSP 慢 12 倍（每 20 ms tick 要 9.6 ms 而不是 0.78 ms），
+> tick 追不上就会丢帧，听起来像断续和爆音。`varadiod` 启动时会对 debug 构建打印警告。
+
 ```bash
-cargo run -p varadiod -- --bind 127.0.0.1:8080
+cargo run --release -p varadiod -- --bind 127.0.0.1:8080
 cd apps/web && pnpm install && pnpm run dev      # http://localhost:5173
 ```
 
@@ -86,6 +89,28 @@ cd apps/web && pnpm run check && pnpm run build
 | `two_clients_talk_over_ssb_...` | 协议层：两个真实 WebSocket 客户端之间的完整链路 |
 | `hello_wire_bytes_are_frozen` | 线上字节被冻结，改格式必须升主版本号 |
 | `arbitrary_bytes_never_panic` | 随机字节喂解码器只返回错误，不 panic |
+
+### 用真语音验，而不是用单音
+
+单音测不出相位失真，也测不出电平规划错误——它只会告诉你"有个正弦波出来了"。
+
+```bash
+# 把一段录音推过完整的发射→传播→接收链路，导出听感文件
+cargo run --release -p shard --example relay -- in.s16le out.s16le 1800 100 [off]
+#                                                  距离 km ┘    ┘功率   ┘关掉 AGC
+```
+
+对 24 秒的中英文测试录音（Q1ASA CQ，1800 km，100 W）：
+
+| 指标 | 值 | 含义 |
+|---|---|---|
+| 包络相关 | 0.992 | 语音起伏完整保留，这是可懂度的主指标 |
+| 总谐波失真 | −68 dBc | 链路是线性的 |
+| 静音段底噪 | −56 dBFS | 空波段是安静的嘶声，不是轰鸣 |
+| 峰值 / 削波 | −9.6 dBFS / 0 | 有 AGC 的余量，不会破音 |
+
+结果在 [docs/audio/](docs/audio/)：`q1asa-source.wav` 是原始录音，
+`q1asa-relayed-1800km.wav` 就是浏览器里会听到的东西。
 
 ---
 

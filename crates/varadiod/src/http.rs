@@ -47,18 +47,30 @@ struct Health {
     connections: u64,
     stations: usize,
     sample_rate: u32,
+    /// Simulated 20 ms blocks. Divided by uptime this is the real tick rate;
+    /// 50 means the simulation is keeping real time.
+    ticks: u64,
+    tick_rate: f64,
 }
 
 async fn healthz(State(app): State<AppState>) -> Json<Health> {
+    let uptime = app.uptime_s();
+    let ticks = app.live.ticks();
     Json(Health {
         status: "ok",
         server_id: app.server_id.to_string(),
         version: app.server_version,
         proto: varp::PROTO_ID,
-        uptime_s: app.uptime_s(),
+        uptime_s: uptime,
         connections: app.connections(),
         stations: app.live.count(),
         sample_rate: dsp::SAMPLE_RATE,
+        ticks,
+        tick_rate: if uptime == 0 {
+            0.0
+        } else {
+            ticks as f64 / uptime as f64
+        },
     })
 }
 

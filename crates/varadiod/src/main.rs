@@ -62,6 +62,14 @@ async fn main() -> anyhow::Result<()> {
     );
     tracing::info!("handshake endpoint: ws://{local}/ws   health: http://{local}/healthz");
 
+    if cfg!(debug_assertions) {
+        tracing::warn!(
+            "this is a DEBUG build: the DSP runs about 12x slower than release \
+             (measured 9.6 ms vs 0.78 ms per 20 ms tick with four stations). \
+             If the audio stutters, rebuild with `cargo build --release`."
+        );
+    }
+
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

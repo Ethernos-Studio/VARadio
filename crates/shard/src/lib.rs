@@ -49,13 +49,17 @@ pub const SPECTRUM_SPAN_HZ: f64 = 60_000.0;
 /// Receiver gain applied between the demodulator and the AGC, as a linear
 /// amplitude.
 ///
-/// A receiver is not a wire: it has ~120 dB of RF/IF gain before the audio
-/// stage, and the AGC lives at the top of that chain. Without this number the
-/// AGC would be asked to recover 100 dB on its own and would have to be given
-/// an absurd range. 60 dB in the IF plus 60 dB in the AGC puts the M1 noise
-/// floor near −57 dBFS — audible hiss on an empty band, which is exactly what
-/// an open squelch sounds like.
-pub const IF_GAIN: f32 = 1000.0;
+/// This is the whole radio's gain budget, and getting it wrong is audible in
+/// two opposite ways. Too low and the AGC has to amplify, dragging the noise
+/// floor up to the audio level. Too high and a strong signal clips before the
+/// AGC can react.
+///
+/// The chosen value puts the M1 noise floor (−120 dBm in 2.4 kHz) at −56 dBFS,
+/// so an empty band is a quiet hiss, while an S9 signal arrives 47 dB above it
+/// at −9 dBFS and the AGC attenuates it to the 0.3 target. The AGC therefore
+/// only ever attenuates, exactly like a real receiver: the operator raises the
+/// volume, not the RF gain.
+pub const IF_GAIN: f32 = 100_000.0;
 
 /// One station audible in a receiver's passband.
 #[derive(Debug, Clone, PartialEq)]
@@ -780,5 +784,169 @@ mod tests {
         let outputs = shard.tick();
         assert_eq!(outputs.len(), 1);
         assert!(outputs[0].contributors.is_empty());
+    }
+
+    /// Goertzel magnitude² at one frequency — a cheap single-bin spectrum.
+    fn goertzel_power(samples: &[i16], hz: f32) -> f32 {
+        let n = samples.len() as f32;
+        let k = f64::from(hz / SAMPLE_RATE as f32) * f64::from(n);
+        let omega = 2.0 * std::f64::consts::PI * k / f64::from(n);
+        let coeff = 2.0 * omega.cos();
+        let mut s1 = 0.0f64;
+        let mut s2 = 0.0f64;
+        for &sample in samples {
+            let s0 = f64::from(sample) + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        ((s1 * s1 + s2 * s2 - coeff * s1 * s2) / f64::from(n * n)) as f32
+    }
+
+    /// Not a correctness test: a stopwatch. Run it in both profiles before
+    /// sizing a deployment.
+    ///
+    /// ```text
+    /// cargo test -p shard tick_cost -- --ignored --nocapture
+    /// cargo test --release -p shard tick_cost -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "stopwatch, not an assertion"]
+    fn tick_cost() {
+        let mut shard = Shard::new(12);
+        let tx = shard.add_station("Q1A");
+        shard.station_mut(tx).unwrap().set_ptt(true);
+        for index in 0..3 {
+            let rx = shard.add_station(format!("Q1R{index}"));
+            shard.station_mut(rx).unwrap().position = GeoPoint::new(35.68, 139.69);
+        }
+
+        let ticks = 500;
+        let start = std::time::Instant::now();
+        for _ in 0..ticks {
+            shard
+                .station_mut(tx)
+                .unwrap()
+                .push_mic(&tone(BLOCK, 800.0, 0.42));
+            shard.tick();
+        }
+        let per_tick = start.elapsed() / ticks;
+        eprintln!(
+            "{} stations: {per_tick:?} per 20 ms tick ({:.0}% of real time)",
+            4,
+            per_tick.as_secs_f64() / 0.020 * 100.0
+        );
+    }
+
+    /// What a listener actually receives: level, clipping, and how much of the
+    /// energy is the tone rather than noise or distortion.
+    #[test]
+    fn received_audio_is_a_clean_tone() {
+        let mut shard = Shard::new(11);
+        let tx = shard.add_station("Q1A");
+        let rx = shard.add_station("Q1B");
+        shard.station_mut(tx).unwrap().position = GeoPoint::new(31.23, 121.47);
+        shard.station_mut(rx).unwrap().position = GeoPoint::new(35.68, 139.69);
+        shard.station_mut(tx).unwrap().set_ptt(true);
+
+        let mut audio = Vec::new();
+        for _ in 0..240 {
+            shard
+                .station_mut(tx)
+                .unwrap()
+                .push_mic(&tone(BLOCK, 800.0, 0.42));
+            let outputs = shard.tick();
+            let out = outputs.into_iter().find(|o| o.station == rx).unwrap();
+            audio.extend_from_slice(&out.audio);
+        }
+
+        // Skip the AGC settling time.
+        let tail = &audio[audio.len() / 2..];
+        let level = rms(tail);
+        let peak = tail.iter().map(|s| s.abs()).max().unwrap_or(0);
+        let clipped = tail.iter().filter(|s| s.abs() >= 32_700).count();
+        let tone_power = goertzel_power(tail, 800.0);
+        let total_power = tail
+            .iter()
+            .map(|s| {
+                let v = f64::from(*s);
+                v * v
+            })
+            .sum::<f64>()
+            / tail.len() as f64;
+
+        // For a real sinusoid of amplitude A, the Goertzel magnitude² is A²/4,
+        // and the mean square is A²/2, so tone/total is 1.0 for a pure tone.
+        let tone_fraction = (f64::from(tone_power) * 2.0 / total_power) as f32;
+
+        eprintln!(
+            "received: rms {level:.0}, peak {peak}, clipped {clipped}/{}, tone fraction {tone_fraction:.3}",
+            tail.len()
+        );
+
+        assert!(
+            clipped == 0,
+            "{clipped} samples clipped — the AGC or the gain stage is overdriving"
+        );
+        assert!(
+            (0.05..=0.9).contains(&(level / 32768.0)),
+            "level {:.3} of full scale is not a comfortable listening level",
+            level / 32768.0
+        );
+        assert!(
+            tone_fraction > 0.85,
+            "only {tone_fraction:.2} of the energy is the tone — the rest is noise or distortion"
+        );
+    }
+
+    /// At 5 300 km a 25 W beacon is around −96 dBm against a −120 dBm noise
+    /// floor. That is a readable but noisy signal, and it should stay a *tone*
+    /// with hiss on it, not a distorted mess.
+    #[test]
+    fn a_far_weak_signal_is_noisy_but_not_distorted() {
+        let mut shard = Shard::new(13);
+        let tx = shard.add_station("Q1A");
+        let rx = shard.add_station("Q1B");
+        shard.station_mut(tx).unwrap().position = GeoPoint::new(35.68, 139.69);
+        shard.station_mut(rx).unwrap().position = GeoPoint::new(1.35, 103.82);
+        shard.station_mut(tx).unwrap().rig.power_w = 25;
+        shard.station_mut(tx).unwrap().set_ptt(true);
+
+        let mut audio = Vec::new();
+        for _ in 0..240 {
+            shard
+                .station_mut(tx)
+                .unwrap()
+                .push_mic(&tone(BLOCK, 800.0, 0.42));
+            let outputs = shard.tick();
+            let out = outputs.into_iter().find(|o| o.station == rx).unwrap();
+            audio.extend_from_slice(&out.audio);
+        }
+        let tail = &audio[audio.len() / 2..];
+        let total: f64 = tail
+            .iter()
+            .map(|s| {
+                let v = f64::from(*s);
+                v * v
+            })
+            .sum::<f64>()
+            / tail.len() as f64;
+        let tone_fraction = (f64::from(goertzel_power(tail, 800.0)) * 2.0 / total) as f32;
+        let rms = total.sqrt() as f32;
+        eprintln!(
+            "far signal: rms {rms:.0}, tone fraction {tone_fraction:.3} ({:.1} dB SNR)",
+            10.0 * (f64::from(tone_fraction) / (1.0 - f64::from(tone_fraction))).log10()
+        );
+
+        // A weak signal is *quiet*, by design: all the gain is in the IF strip
+        // and the AGC only attenuates, so the operator turns the volume up
+        // rather than the receiver dragging the noise floor up with it.
+        assert!(
+            rms > 300.0,
+            "a readable signal should still be audible, rms {rms}"
+        );
+        assert!(
+            tone_fraction > 0.75,
+            "the tone was lost in noise: fraction {tone_fraction:.2}"
+        );
     }
 }
