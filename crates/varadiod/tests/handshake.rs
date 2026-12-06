@@ -72,6 +72,10 @@ async fn send_raw(ws: &mut Ws, payload: Vec<u8>) {
     ws.send(WsMsg::binary(payload)).await.expect("send raw");
 }
 
+/// Receive the next *control* message.
+///
+/// Once a session is `Ready` the engine is pushing audio, spectrum and meter
+/// frames at 50 Hz, so a test that waits for `PONG` must skip over them.
 async fn recv(ws: &mut Ws) -> Message {
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(5), ws.next())
@@ -83,8 +87,16 @@ async fn recv(ws: &mut Ws) -> Message {
             WsMsg::Binary(data) => {
                 let frames = varp::decode_batch(&data).expect("server frame is a valid batch");
                 assert_eq!(frames.len(), 1, "the server sends one message per batch");
-                return Message::decode_payload(frames[0].header.msg_type, frames[0].payload)
+                let message = Message::decode_payload(frames[0].header.msg_type, frames[0].payload)
                     .expect("server payload decodes");
+                match message {
+                    Message::RxAudio(_)
+                    | Message::Spectrum(_)
+                    | Message::RxMixInfo(_)
+                    | Message::TxMeter(_)
+                    | Message::RigState(_) => continue,
+                    other => return other,
+                }
             }
             WsMsg::Close(_) => panic!("server closed the connection unexpectedly"),
             _ => continue,
@@ -93,10 +105,29 @@ async fn recv(ws: &mut Ws) -> Message {
 }
 
 async fn expect_closed(ws: &mut Ws) {
-    match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
-        Ok(None) | Ok(Some(Ok(WsMsg::Close(_)))) | Ok(Some(Err(_))) => {}
-        Ok(Some(Ok(other))) => panic!("expected the server to close, got {other:?}"),
-        Err(_) => panic!("server kept the connection open"),
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
+            Ok(None) | Ok(Some(Ok(WsMsg::Close(_)))) | Ok(Some(Err(_))) => return,
+            Ok(Some(Ok(WsMsg::Binary(data)))) => {
+                // Audio in flight while the error is delivered is expected.
+                if let Ok(frames) = varp::decode_batch(&data) {
+                    if frames.iter().all(|f| {
+                        matches!(
+                            f.header.msg_type,
+                            varp::MsgType::RX_AUDIO
+                                | varp::MsgType::SPECTRUM
+                                | varp::MsgType::RX_MIX_INFO
+                                | varp::MsgType::TX_METER
+                        )
+                    }) {
+                        continue;
+                    }
+                }
+                panic!("expected the server to close");
+            }
+            Ok(Some(Ok(_other))) => continue,
+            Err(_) => panic!("server kept the connection open"),
+        }
     }
 }
 

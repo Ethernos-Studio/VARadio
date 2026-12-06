@@ -6,64 +6,63 @@
 
 > 客户端是一台**电台**，服务器是**地球、大气层和所有其他电台**。
 
-![VARadio M0 客户端](docs/images/m0-client.png)
+![VARadio M1 客户端](docs/images/m1-client.png)
 
 ---
 
-## 状态：M0 完成（协议骨架）
+## 状态：M1 完成（两台客户端可以通话）
 
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
-| **M0** | 协议、握手、时钟、Web 客户端 | ✅ **完成** |
-| M1 | SSB 双向音频（两人能通） | ⬜ 下一步 |
-| M2 | HF 传播与噪声标定 | ⬜ |
+| M0 | 协议、握手、时钟、Web 客户端 | ✅ |
+| **M1** | **SSB 全线音频、逐接收者混音、频谱与瀑布、S 表** | ✅ **完成** |
+| M2 | HF 电离层：MUF / D 层吸收 / 昼夜 / QSB | ⬜ 下一步 |
 | M3 | CW / FM / 中继 / 数字模式 / 频段计划 | ⬜ |
 | M4 | rigctld + 虚拟声卡 → WSJT-X / fldigi | ⬜ |
 | M5 | 分片、观测、压测、公测 | ⬜ |
 
-**M0 有的东西**
+### M1 里真正发生了什么
 
-- 完整的 VARP v0.1 帧层（24 字节头、分批、序列号、抑制未知类型）
-- 8 条会话消息：`HELLO` `WELCOME` `AUTH` `AUTH_RESULT` `BYE` `ERROR` `PING` `PONG`
-- 握手的服务端状态机 + 客户端状态机，以及**能复现线上行为的端到端测试**
-- 能力位图协商（服务端诚实地声明"什么都还没实现"）
-- 三级错误模型：可恢复的 payload 错误不断连，分帧损坏立刻断
-- 浏览器客户端：握手时间轴、能力协商表、RTT 与时钟偏移、实时帧日志
+你在 7.030 MHz 按下发射，说一句话。这句话**没有被路由给任何人**。它变成：
 
-**M0 没有的东西**：没有音频，没有频谱，没有传播模型。那正是 M1 和 M2。
+```
+麦克风 → 希尔伯特变换取解析信号 → 复包络 m(t)
+                                        │
+   对每一个收听者：  y(t) = Σ g·m(t)·e^{j2πδt} + 噪声
+                                        │
+                      IF 滤波 → 取实部 → AGC → 你的耳机
+```
+
+`δ` 是两个台站的频率差，`g` 由自由空间损耗、天线增益和距离算出。
+**没有一个字节是"发到某个频道"的**——两个台站能听见彼此，是因为算术说他们落在同一个通带里；
+偏 10 kHz 就听不见，是因为滤波器说听不见。
+
+四个可测量的事实：
+
+| 事实 | 怎么验证 |
+|---|---|
+| 同频能听到 | `two_clients_talk_over_ssb_and_ten_kilohertz_is_silence` |
+| 偏 10 kHz 是静音 | 同一个测试的后半段 |
+| 100 W 比 5 W 高约 13 dB | `a_hundred_watts_beats_five_watts_on_the_s_meter` |
+| 通带内是谁，是算出来的 | `RX_MIX_INFO` 报出呼号、频偏、电平、SNR |
 
 ---
 
 ## 快速开始
 
-### 1. 跑服务端
-
 ```bash
 cargo run -p varadiod -- --bind 127.0.0.1:8080
-# → ws://127.0.0.1:8080/ws   http://127.0.0.1:8080/healthz
+cd apps/web && pnpm install && pnpm run dev      # http://localhost:5173
 ```
 
-### 2. 跑客户端
+打开两个浏览器标签页，各按一次"连接"，就能隔着一个上海听到成都。
+页面加载即连上（接收不需要任何权限）；**点一下页面**打开音频，按住空格或"按住发射"说话。
 
-```bash
-cd apps/web
-pnpm install
-pnpm run dev          # http://localhost:5173，Vite 会把 /ws 代理到 8080
-```
-
-或者先构建，让 `varadiod` 直接托管：
+或者构建后由服务端直接托管：
 
 ```bash
 cd apps/web && pnpm run build
-cargo run -p varadiod -- --static-dir apps/web/build
-# → http://127.0.0.1:8080
-```
-
-### 3. 或者一条命令（需要 Docker）
-
-```bash
-docker compose -f deploy/compose.dev.yml up --build
-# → http://127.0.0.1:8080
+cargo run -p varadiod -- --static-dir apps/web/build   # http://127.0.0.1:8080
 ```
 
 ---
@@ -71,21 +70,22 @@ docker compose -f deploy/compose.dev.yml up --build
 ## 验证
 
 ```bash
-cargo test --workspace      # 56 个测试：协议、金标准字节、握手、错误路径
+cargo test --workspace      # 116 个测试
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 cd apps/web && pnpm run check && pnpm run build
 ```
 
-其中有几个值得一提的：
+值得单独说的几个：
 
 | 测试 | 它守的是什么 |
 |---|---|
+| `analytic_signal_keeps_only_positive_frequencies` | 上下边带不会互换。Hilbert 核是反对称的，反转一次就把 USB 变成 LSB —— 这个 bug 代码审查看不出来，只在这条测试里现形 |
+| `a_far_off_frequency_station_is_rejected` | 偏 6.5 kHz 的信号必须被信道滤波器压到 −90 dB |
+| `ten_kilohertz_away_is_silence` | 引擎层：同一台发射机、同一功率，只改频率就收不到 |
+| `two_clients_talk_over_ssb_...` | 协议层：两个真实 WebSocket 客户端之间的完整链路 |
 | `hello_wire_bytes_are_frozen` | 线上字节被冻结，改格式必须升主版本号 |
-| `arbitrary_bytes_never_panic` | 随机字节喂进解码器只会返回错误，不会 panic |
-| `a_truncated_batch_is_fatal` | 分帧损坏立刻断连，避免流错位被当成正常 |
-| `a_malformed_payload_is_recoverable` | 单条消息坏了但分帧还在，会话必须活下来 |
-| `auth_before_hello_is_a_fatal_state_error` | 状态机顺序不可绕过 |
+| `arbitrary_bytes_never_panic` | 随机字节喂解码器只返回错误，不 panic |
 
 ---
 
@@ -94,14 +94,16 @@ cd apps/web && pnpm run check && pnpm run build
 ```
 VARadio/
 ├── crates/
-│   ├── varp/                 协议参考实现：帧层、消息、能力协商、金标准向量
-│   └── varadiod/             服务器：WSS 握手、会话状态机、健康检查、静态托管
-├── apps/web/                 SvelteKit 客户端 + TypeScript 版协议实现
-│   └── src/lib/varp/         cbor.ts（200 行手写 CBOR）· codec.ts · client.ts
-├── proto/varp.cddl           权威 schema
-├── docs/                     设计文档与路线图
-├── tools/screenshot.mjs      CDP 截图（真实时钟，不虚拟化）
-└── deploy/                   Dockerfile 与 compose
+│   ├── varp/          协议参考实现：帧层、19 条消息、能力协商、金标准向量
+│   ├── dsp/           Hilbert、SSB 调制解调、FIR/双二阶滤波、AGC、噪声
+│   ├── prop/          自由空间损耗、天线增益、噪声底、S 表换算
+│   ├── shard/         电台状态机与信号总线：逐接收者混音、频谱、表头
+│   └── varadiod/      WSS 服务、会话状态机、50 Hz 仿真循环、静态托管
+├── apps/web/          SvelteKit 客户端
+│   └── src/lib/       varp/（手写 CBOR + 协议）· audio.ts（麦克风与抖动缓冲）
+├── proto/varp.cddl    权威 schema
+├── docs/              设计文档与路线图
+└── tools/screenshot.mjs  CDP 截图（真实时钟）
 ```
 
 ---
@@ -132,10 +134,10 @@ VARadio/
 +---------------------+-----------------------------------+
 ```
 
-- **一条连接，全部功能**：控制、音频、频谱、事件、时间共用同一个帧层
+- **一条连接，全部功能**：控制、音频 (`stream 1`)、频谱 (`stream 32`) 共用同一个帧层
 - **传输无关**：WSS / TCP / UDP+FEC / QUIC
 - **可演进**：不认识的类型默认丢弃，只有置了 `MUST_UNDERSTAND` 才致命
-- **可回放**：每帧带仿真时间戳，控制事件重放即逐采样复现
+- **服务器权威**：每个 `RIG_SET` 都回一条"实际生效"的 `RIG_STATE`，包括被夹紧的原因
 
 ---
 

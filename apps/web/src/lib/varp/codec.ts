@@ -18,6 +18,19 @@ import {
 	required,
 	type CborValue
 } from './cbor';
+import {
+	decodeRxAudio,
+	decodeRxMixInfo,
+	decodeRigState,
+	decodeSpectrum,
+	decodeTxMeter,
+	IMPLEMENTED_TYPES,
+	type RxAudio,
+	type RxMixInfo,
+	type RigState,
+	type Spectrum,
+	type TxMeter
+} from './radio';
 
 export const MAGIC = 0x56;
 export const VERSION = 1;
@@ -40,7 +53,13 @@ export const MSG = {
 	RIG_SET: 0x0202,
 	RIG_STATE: 0x0203,
 	PTT: 0x0204,
+	BAND_JOIN: 0x0206,
+	BAND_LEAVE: 0x0207,
 	RX_AUDIO: 0x0301,
+	TX_AUDIO: 0x0302,
+	AUDIO_CONFIG: 0x0303,
+	RX_MIX_INFO: 0x0304,
+	TX_METER: 0x0305,
 	SPECTRUM: 0x0401,
 	SPOT: 0x0503,
 	PROP_REPORT: 0x0701,
@@ -305,6 +324,11 @@ export type VarpMessage =
 	| { kind: 'error'; type: number; error: ErrorMsg }
 	| { kind: 'ping'; type: number; ping: PingMsg }
 	| { kind: 'pong'; type: number; pong: PongMsg }
+	| { kind: 'rig-state'; type: number; state: RigState }
+	| { kind: 'rx-audio'; type: number; audio: RxAudio }
+	| { kind: 'spectrum'; type: number; spectrum: Spectrum }
+	| { kind: 'mix-info'; type: number; info: RxMixInfo }
+	| { kind: 'meter'; type: number; meter: TxMeter }
 	| { kind: 'unknown'; type: number; payload: Uint8Array };
 
 export function encodeHello(hello: HelloMsg): Uint8Array {
@@ -340,7 +364,7 @@ export function encodeBye(reason: string): Uint8Array {
 
 /** Decode a payload according to its registered type. */
 export function decodeMessage(type: number, payload: Uint8Array): VarpMessage {
-	if (!(type >= 0x0101 && type <= 0x0108)) {
+	if (!IMPLEMENTED_TYPES.has(type)) {
 		return { kind: 'unknown', type, payload };
 	}
 
@@ -447,6 +471,21 @@ export function decodeMessage(type: number, payload: Uint8Array): VarpMessage {
 					t1Us: asNumber(required(map, 2, 't1_us'), 't1_us')
 				}
 			};
+
+		case MSG.RIG_STATE:
+			return { kind: 'rig-state', type, state: decodeRigState(map) };
+
+		case MSG.RX_AUDIO:
+			return { kind: 'rx-audio', type, audio: decodeRxAudio(map) };
+
+		case MSG.SPECTRUM:
+			return { kind: 'spectrum', type, spectrum: decodeSpectrum(map) };
+
+		case MSG.RX_MIX_INFO:
+			return { kind: 'mix-info', type, info: decodeRxMixInfo(map) };
+
+		case MSG.TX_METER:
+			return { kind: 'meter', type, meter: decodeTxMeter(map) };
 
 		default:
 			return { kind: 'unknown', type, payload };

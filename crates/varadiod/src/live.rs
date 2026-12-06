@@ -1,0 +1,310 @@
+//! The live band: one shard, every session attached to it, and the 50 Hz loop
+//! that turns simulation ticks into websocket frames.
+//!
+//! There is exactly one mutex. A tick holds it for a few hundred microseconds
+//! (mixing 16 kHz blocks for a handful of stations), and every session handler
+//! holds it for microseconds. Nothing holds it across an `await`.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::extract::ws::Message as WsMessage;
+use tokio::sync::mpsc;
+use tracing::warn;
+use varp::{
+    BatchWriter, Codec, Contributor, Message as Varp, RxAudio, RxMixInfo, Spectrum, TxMeter,
+};
+
+use shard::{Shard, SpectrumView, Station, StationId, StationOutput};
+
+/// How often the band scope and the contributor list are emitted, in ticks.
+const SIDEBAND_EVERY: u64 = 5;
+
+/// One connected station's outbound channel.
+#[derive(Debug)]
+struct Link {
+    out: mpsc::Sender<WsMessage>,
+    seq_audio: u32,
+    seq_spectrum: u32,
+    seq_sideband: u32,
+}
+
+/// Shared, thread-safe handle to the band.
+#[derive(Debug)]
+pub struct Live {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    shard: Shard,
+    links: HashMap<StationId, Link>,
+    ticks: u64,
+    beacon: Beacon,
+}
+
+/// A house station that keeps the band from being empty.
+///
+/// Not a traffic engine — that is M3. It exists so that opening the client for
+/// the first time shows a signal on the waterfall and something in the speaker,
+/// which is the difference between "the radio works" and "the radio is a black
+/// screen with a noise floor".
+#[derive(Debug)]
+struct Beacon {
+    station: StationId,
+    phase: f32,
+}
+
+impl Beacon {
+    fn new(station: StationId) -> Self {
+        Self {
+            station,
+            phase: 0.0,
+        }
+    }
+
+    /// A propagation beacon transmits a continuous carrier; it is not a QSO.
+    /// Keeping it keyed also means the first thing a new operator sees is a
+    /// signal rather than a noise floor they cannot interpret.
+    fn is_keyed(&self, _tick: u64) -> bool {
+        true
+    }
+
+    /// Generate one block of a 800 Hz note, with a short raised-cosine ramp so
+    /// keying does not click.
+    fn block(&mut self) -> [i16; dsp::BLOCK] {
+        let mut out = [0i16; dsp::BLOCK];
+        let step = 2.0 * std::f32::consts::PI * 800.0 / dsp::SAMPLE_RATE as f32;
+        for (index, sample) in out.iter_mut().enumerate() {
+            let ramp = (index as f32 / 48.0).min(1.0);
+            let value = (self.phase.sin() * 0.42) * ramp;
+            self.phase += step;
+            if self.phase > 2.0 * std::f32::consts::PI {
+                self.phase -= 2.0 * std::f32::consts::PI;
+            }
+            *sample = (value * 32767.0) as i16;
+        }
+        out
+    }
+}
+
+impl Live {
+    /// Build a band with a deterministic noise seed.
+    pub fn new(seed: u64) -> Arc<Live> {
+        let mut shard = Shard::new(seed);
+        let station = shard.add_station("Q1VAR");
+        if let Some(beacon) = shard.station_mut(station) {
+            beacon.position = prop::GeoPoint::new(35.68, 139.69);
+            beacon.rig.apply(&varp::RigSet {
+                rx_freq_hz: Some(7_030_000),
+                mode: Some(varp::Mode::Lsb),
+                power_w: Some(25),
+                filter_bw_hz: Some(2400),
+                ..varp::RigSet::default()
+            });
+        }
+        Arc::new(Live {
+            inner: Mutex::new(Inner {
+                shard,
+                links: HashMap::new(),
+                ticks: 0,
+                beacon: Beacon::new(station),
+            }),
+        })
+    }
+
+    /// Admit a new station and wire it to an outbound channel.
+    pub fn join(&self, callsign: impl Into<String>, out: mpsc::Sender<WsMessage>) -> StationId {
+        let mut inner = self.inner.lock().expect("live lock poisoned");
+        let id = inner.shard.add_station(callsign);
+        inner.links.insert(
+            id,
+            Link {
+                out,
+                seq_audio: 0,
+                seq_spectrum: 0,
+                seq_sideband: 0,
+            },
+        );
+        id
+    }
+
+    /// Remove a station and its link.
+    pub fn leave(&self, station: StationId) {
+        let mut inner = self.inner.lock().expect("live lock poisoned");
+        inner.links.remove(&station);
+        inner.shard.remove_station(station);
+    }
+
+    /// Run a closure against one station's radio state.
+    pub fn with_station<R>(
+        &self,
+        station: StationId,
+        f: impl FnOnce(&mut Station) -> R,
+    ) -> Option<R> {
+        let mut inner = self.inner.lock().expect("live lock poisoned");
+        inner.shard.station_mut(station).map(f)
+    }
+
+    /// Number of stations on the band.
+    pub fn count(&self) -> usize {
+        self.inner.lock().expect("live lock poisoned").shard.len()
+    }
+
+    /// Advance the simulation and push frames to every attached session.
+    pub fn tick(&self) {
+        let mut guard = self.inner.lock().expect("live lock poisoned");
+        let Inner {
+            shard,
+            links,
+            ticks,
+            beacon,
+        } = &mut *guard;
+        *ticks += 1;
+        let tick_index = *ticks;
+        let sim_time_us = now_us();
+
+        // Key the house station before the shard runs, so it is just another
+        // transmitter as far as the mixer is concerned.
+        if let Some(station) = shard.station_mut(beacon.station) {
+            let keyed = beacon.is_keyed(tick_index);
+            if station.ptt != keyed {
+                station.set_ptt(keyed);
+            }
+            if keyed {
+                station.push_mic(&beacon.block());
+            }
+        }
+
+        let outputs = shard.tick();
+        let with_sideband = tick_index % SIDEBAND_EVERY == 0;
+
+        for output in outputs {
+            let Some(link) = links.get_mut(&output.station) else {
+                continue;
+            };
+
+            if let Some(frame) = audio_frame(&output, &mut link.seq_audio, sim_time_us) {
+                send(link, frame);
+            }
+
+            if let Some(meter) = output.meter {
+                let message = Varp::TxMeter(TxMeter {
+                    pep_w_x10: (meter.pep_w * 10.0).round() as u32,
+                    avg_w_x10: (meter.avg_w * 10.0).round() as u32,
+                    swr_x100: (meter.swr * 100.0).round() as u32,
+                    alc_pct: meter.alc_pct.round() as u32,
+                });
+                link.seq_sideband = link.seq_sideband.wrapping_add(1);
+                if let Some(frame) = encode(&message, 0, link.seq_sideband, sim_time_us) {
+                    send(link, frame);
+                }
+            }
+
+            if with_sideband {
+                // A periodic authoritative snapshot: it carries the live
+                // S-meter, and it quietly corrects any optimistic change the
+                // client made in the UI.
+                if let Some(station) = shard.station(output.station) {
+                    let state = Varp::RigState(varp::RigState {
+                        settings: station.rig.to_set(),
+                        s_meter_dbm: station.last_s_meter_dbm.round() as i32,
+                        snr_db_x10: (station.last_snr_db * 10.0).round() as i32,
+                        rejection: None,
+                    });
+                    link.seq_sideband = link.seq_sideband.wrapping_add(1);
+                    if let Some(frame) = encode(&state, 0, link.seq_sideband, sim_time_us) {
+                        send(link, frame);
+                    }
+                }
+
+                let mix = Varp::RxMixInfo(RxMixInfo {
+                    contributors: output
+                        .contributors
+                        .iter()
+                        .map(|c| Contributor {
+                            station_id: c.station_id,
+                            callsign: c.callsign.clone(),
+                            offset_hz: c.offset_hz,
+                            level_dbm: c.level_dbm.round() as i32,
+                            snr_db_x10: (c.snr_db * 10.0).round() as i32,
+                            mode: c.mode,
+                        })
+                        .collect(),
+                });
+                link.seq_sideband = link.seq_sideband.wrapping_add(1);
+                if let Some(frame) = encode(&mix, 0, link.seq_sideband, sim_time_us) {
+                    send(link, frame);
+                }
+
+                if let Some(view) = shard.spectrum(output.station) {
+                    link.seq_spectrum = link.seq_spectrum.wrapping_add(1);
+                    let message = Varp::Spectrum(spectrum_message(view));
+                    if let Some(frame) = encode(&message, 32, link.seq_spectrum, sim_time_us) {
+                        send(link, frame);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn spectrum_message(view: SpectrumView) -> Spectrum {
+    Spectrum {
+        freq_start_hz: view.freq_start_hz,
+        bin_width_hz: view.bin_width_hz,
+        bin_count: view.bins.len() as u16,
+        base_dbm: view.base_dbm,
+        bins: view.bins,
+    }
+}
+
+fn audio_frame(output: &StationOutput, seq: &mut u32, sim_time_us: u64) -> Option<WsMessage> {
+    let mut data = Vec::with_capacity(output.audio.len() * 2);
+    for sample in &output.audio {
+        data.extend_from_slice(&sample.to_le_bytes());
+    }
+    *seq = seq.wrapping_add(1);
+    let message = Varp::RxAudio(RxAudio {
+        codec: Codec::Pcm16,
+        channels: 1,
+        sample_rate: dsp::SAMPLE_RATE,
+        frame_samples: output.audio.len() as u32,
+        tx_origin: output.tx_origin.unwrap_or(0),
+        data,
+    });
+    encode(&message, 1, *seq, sim_time_us)
+}
+
+fn encode(message: &Varp, stream: u16, seq: u32, sim_time_us: u64) -> Option<WsMessage> {
+    let bytes = match message.to_bytes(stream, seq, sim_time_us) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            warn!(error = %err, "failed to encode {}", message.msg_type());
+            return None;
+        }
+    };
+    let mut batch = BatchWriter::new();
+    if let Err(err) = batch.push_encoded(&bytes) {
+        warn!(error = %err, "failed to batch {}", message.msg_type());
+        return None;
+    }
+    Some(WsMessage::Binary(batch.finish().into()))
+}
+
+fn send(link: &Link, frame: WsMessage) {
+    // Full channel means the reader is behind. Dropping the frame is the right
+    // answer for real-time audio: a stale sample is worse than a missing one.
+    if link.out.try_send(frame).is_err() {
+        // Nothing to log: at 50 frames a second this would flood the log.
+    }
+}
+
+/// Wall-clock microseconds. The simulation clock, for now, is the real one.
+pub fn now_us() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros() as u64)
+        .unwrap_or(0)
+}

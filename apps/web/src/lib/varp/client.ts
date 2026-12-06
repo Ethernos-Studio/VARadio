@@ -19,6 +19,18 @@ import {
 	msgName,
 	type VarpMessage
 } from './codec';
+import {
+	encodeBandJoin,
+	encodePtt,
+	encodeRigSet,
+	encodeStationDefine,
+	encodeTxAudio,
+	type RigSet,
+	type RigState,
+	type RxMixInfo,
+	type Spectrum,
+	type TxMeter
+} from './radio';
 
 export type ConnState = 'idle' | 'connecting' | 'handshaking' | 'ready' | 'closed' | 'failed';
 
@@ -44,6 +56,16 @@ export interface ClientHooks {
 	onMessage: (message: VarpMessage) => void;
 	onLog: (entry: LogEntry) => void;
 	onRtt: (sample: RttSample) => void;
+	/** Demodulated audio, 16 kHz mono. */
+	onAudio?: (samples: Int16Array, txOrigin: number) => void;
+	/** Band scope, ~10 frames a second. */
+	onSpectrum?: (spectrum: Spectrum) => void;
+	/** Who is inside the passband, ~10 times a second. */
+	onMixInfo?: (info: RxMixInfo) => void;
+	/** Transmitter meters, only while keyed. */
+	onMeter?: (meter: TxMeter) => void;
+	/** Authoritative radio state after every request. */
+	onRigState?: (state: RigState) => void;
 }
 
 export interface ClientConfig {
@@ -216,9 +238,55 @@ export class VarpClient {
 				this.stopPinging();
 				break;
 
+			case 'rig-state':
+				this.hooks.onRigState?.(message.state);
+				break;
+
+			case 'rx-audio':
+				this.hooks.onAudio?.(message.audio.samples, message.audio.txOrigin);
+				break;
+
+			case 'spectrum':
+				this.hooks.onSpectrum?.(message.spectrum);
+				break;
+
+			case 'mix-info':
+				this.hooks.onMixInfo?.(message.info);
+				break;
+
+			case 'meter':
+				this.hooks.onMeter?.(message.meter);
+				break;
+
 			default:
 				break;
 		}
+	}
+
+	/** Ask the server to change radio settings; it answers with `RIG_STATE`. */
+	setRig(set: RigSet): void {
+		this.send(MSG.RIG_SET, encodeRigSet(set));
+	}
+
+	/** Key or unkey the transmitter. */
+	ptt(on: boolean): void {
+		this.send(MSG.PTT, encodePtt(on, 0));
+	}
+
+	/** Push one 20 ms block of microphone audio. */
+	sendAudio(samples: Int16Array): void {
+		if (!this.connected) return;
+		this.send(MSG.TX_AUDIO, encodeTxAudio(samples));
+	}
+
+	/** Announce callsign, position and antenna. */
+	defineStation(callsign: string, lat: number, lon: number, antenna = 'dipole'): void {
+		this.send(MSG.STATION_DEFINE, encodeStationDefine(callsign, lat, lon, antenna));
+	}
+
+	/** Tell the server which band the operator is looking at. */
+	joinBand(band: string): void {
+		this.send(MSG.BAND_JOIN, encodeBandJoin(band));
 	}
 
 	private startPinging(): void {

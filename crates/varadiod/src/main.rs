@@ -1,8 +1,7 @@
 //! `varadiod` — the VARadio simulation daemon.
 //!
-//! M0 scope: the transport, the handshake, the clock and the health surface.
-//! No audio, no propagation, no bands — those are M1 and M2. What ships here is
-//! the pipe every later milestone pushes samples through.
+//! M1 scope: two stations, one band, SSB, and a band scope. The daemon ticks
+//! the shard at 50 Hz and pushes demodulated audio to every attached session.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -13,6 +12,7 @@ use clap::Parser;
 use tracing_subscriber::EnvFilter;
 use varadiod::AppState;
 
+/// One simulation tick is one 20 ms audio block.
 #[derive(Debug, Parser)]
 #[command(name = "varadiod", version, about = "VARadio simulation daemon")]
 struct Args {
@@ -39,6 +39,7 @@ async fn main() -> anyhow::Result<()> {
     init_tracing();
 
     let state = AppState::new(&args.server_id, Duration::from_secs(args.idle_timeout_s));
+    let simulation = varadiod::spawn_simulation(state.clone());
     let router = varadiod::http::router(state, args.static_dir.clone());
 
     let listener = tokio::net::TcpListener::bind(args.bind)
@@ -53,6 +54,8 @@ async fn main() -> anyhow::Result<()> {
         version = varadiod::VERSION,
         proto = varp::PROTO_ID,
         %local,
+        sample_rate = dsp::SAMPLE_RATE,
+        tick_ms = varadiod::TICK.as_millis() as u64,
         static_dir = args.static_dir.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "-".into()),
         idle_timeout_s = args.idle_timeout_s,
         "varadiod listening"
@@ -63,13 +66,14 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    simulation.abort();
     tracing::info!("varadiod stopped");
     Ok(())
 }
 
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("varadiod=info,varp=info,tower_http=warn"));
+        .unwrap_or_else(|_| EnvFilter::new("varadiod=info,varp=info,shard=warn,tower_http=warn"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)

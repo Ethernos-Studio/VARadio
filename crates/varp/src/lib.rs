@@ -59,8 +59,12 @@ pub use frame::{
     BatchWriter, Flags, Frame, FrameHeader, HEADER_LEN, MAGIC, MAX_PAYLOAD, MsgType, VERSION,
     decode_batch,
 };
-pub use msg::{Auth, AuthResult, Bye, ErrorMsg, Hello, Limits, Message, Ping, Pong, Welcome};
-pub use types::{ErrorCode, PROTO_MAJOR, PROTO_MINOR, Profile};
+pub use msg::{
+    Auth, AuthResult, BandJoin, BandLeave, Bye, Codec, Contributor, ErrorMsg, GeoPoint, Hello,
+    Limits, Message, Ping, Pong, Ptt, PttSource, RigSet, RigState, RxAudio, RxMixInfo, Spectrum,
+    StationDefine, TxAudio, TxMeter, Welcome,
+};
+pub use types::{AgcMode, ErrorCode, Mode, PROTO_MAJOR, PROTO_MINOR, Profile};
 
 /// Shorthand result type used throughout the crate.
 pub type Result<T> = std::result::Result<T, VarpError>;

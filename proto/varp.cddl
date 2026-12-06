@@ -159,26 +159,157 @@ pong = {
    2: uint,                  ; t1_us — server simulation clock at reply
 }
 
-; ── Reserved for v0.1 milestone 1+ (declared, not yet encoded) ──────────────
+; ── 0x0201 STATION_DEFINE — client → server ─────────────────────────────────
+
+station-define = {
+   1: callsign,
+   2: tstr,                  ; license   "guest" | "novice" | "general" | "extra"
+   3: tstr,                  ; region    "IARU-R1" | "IARU-R2" | "IARU-R3"
+   4: int,                   ; lat_e4    latitude × 10⁴ (≈11 m)
+   5: int,                   ; lon_e4    longitude × 10⁴
+   6: tstr,                  ; antenna_id "dipole" | "vertical" | "yagi" | "nvis"
+   7: uint,                  ; max_power_w the operator claims
+   8: tstr,                  ; OPTIONAL qth
+}
+
+; Positions are integers rather than CBOR floats: the codec stays integer-only,
+; the encoding is deterministic, and 11 m is far finer than a virtual antenna.
+
+; ── 0x0202 RIG_SET / 0x0203 RIG_STATE ───────────────────────────────────────
+
+; Every field is optional. Absent means "leave it alone" for RIG_SET, and
+; "this is the current value" for RIG_STATE.
+
+rig-fields = (
+   1:  uint,                 ; rx_freq_hz
+   2:  uint,                 ; tx_freq_hz
+   3:  mode,                 ; emission mode
+   4:  uint,                 ; filter_bw_hz
+   5:  agc,                  ; 0 = off, 1 = fast, 2 = slow
+   6:  int,                  ; rit_hz
+   7:  int,                  ; xit_hz
+   8:  uint,                 ; power_w
+   9:  bool,                 ; split
+   10: uint,                 ; att_db
+   11: bool,                 ; preamp
+   12: uint,                 ; nb_level 0..3
+   13: uint,                 ; nr_level 0..10
+   14: [* int],              ; notch_hz
+   16: uint,                 ; squelch_pct 0..100
+)
+
+rig-set = { * rig-fields }
+
+; RIG_STATE carries the same fields plus the numbers the server computed.
+rig-state = (
+   rig-fields,
+   {
+      100: int,             ; s_meter_dbm at the antenna terminals
+      101: int,             ; snr_db_x10 in the current passband
+      102: tstr,            ; OPTIONAL rejection — why a value was clamped
+   }
+)
+
+mode = 0    ; CW      A1A
+     / 1    ; USB     J3E  ← implemented in M1
+     / 2    ; LSB     J3E  ← implemented in M1
+     / 3    ; AM      A3E
+     / 4    ; FM      F3E
+     / 5    ; FMN     F3E narrow
+     / 6    ; RTTY    F1B
+     / 7    ; PSK31   BPSK
+     / 8    ; FT8     8-FSK
+     / 9    ; FT4     4-FSK
+     / 10   ; APRS    AFSK 1200
+     / 11   ; DV      digital voice
+
+agc = 0 / 1 / 2
+
+; ── 0x0204 PTT ──────────────────────────────────────────────────────────────
+
+ptt = {
+   1: bool,                  ; on
+   2: uint,                  ; source 0 = mic, 1 = cw, 2 = data, 3 = tune
+}
+
+; ── 0x0206 BAND_JOIN / 0x0207 BAND_LEAVE ────────────────────────────────────
+
+band = {
+   1: tstr,                  ; "160m" … "70cm"
+}
+
+; ── 0x0301 RX_AUDIO — server → client ───────────────────────────────────────
+
+rx-audio = {
+   1: codec,
+   2: uint,                  ; channels  1 = mono
+   3: uint,                  ; sample_rate  M1 is always 16000
+   4: uint,                  ; frame_samples (320 = 20 ms)
+   5: uint,                  ; tx_origin  station id, 0 = noise only
+   6: bstr,                  ; data
+}
+
+; ── 0x0302 TX_AUDIO — client → server ───────────────────────────────────────
+
+tx-audio = {
+   1: codec,
+   2: uint,                  ; channels
+   3: uint,                  ; sample_rate
+   4: uint,                  ; frame_samples
+   5: bstr,                  ; data
+}
+
+codec = 0 / 1                 ; 0 = PCM16 little-endian, 1 = Opus
+
+; ── 0x0304 RX_MIX_INFO — server → client ────────────────────────────────────
+
+; Who the physics says is inside the passband, strongest first. This is what
+; lets a client explain what it hears instead of merely playing it.
+
+rx-mix-info = {
+   1: [* contributor],
+}
+
+contributor = {
+   1: uint,                  ; station_id
+   2: callsign,              ; callsign
+   3: int,                   ; offset_hz from the listener's tuning
+   4: int,                   ; level_dbm at full modulation
+   5: int,                   ; snr_db_x10
+   6: mode,                  ; emission mode
+}
+
+; ── 0x0305 TX_METER — server → client ───────────────────────────────────────
+
+tx-meter = {
+   1: uint,                  ; pep_w_x10
+   2: uint,                  ; avg_w_x10
+   3: uint,                  ; swr_x100
+   4: uint,                  ; alc_pct
+}
+
+; ── 0x0401 SPECTRUM — server → client ───────────────────────────────────────
+
+; One bin per byte, one decibel per step above `base_dbm`. 256 bins cost 264
+; bytes, which is what makes a 10 Hz band scope affordable.
+
+spectrum = {
+   1: uint,                  ; freq_start_hz
+   2: uint,                  ; bin_width_hz
+   3: uint,                  ; bin_count
+   4: int,                   ; base_dbm — the power of a zero byte
+   5: bstr,                  ; bins
+}
+
+; ── Registered, not yet encoded ─────────────────────────────────────────────
 ;
-; These types are registered so that implementations can allocate stream ids
-; and log them. Their payload schemas land with their milestones; until then a
-; v0.1 peer carries them as opaque bytes (see `Message::Unknown`).
-;
-;   0x0201 STATION_DEFINE    callsign, licence class, region, lat/lon, antenna
-;   0x0202 RIG_SET           rx/tx freq, mode, filter, AGC, RIT/XIT, power, …
-;   0x0203 RIG_STATE         authoritative echo, including clamped values
-;   0x0204 PTT               on/off + source
-;   0x0205 VFO_SELECT        A/B, dual watch
-;   0x0206 BAND_JOIN         0x0207 BAND_LEAVE   0x0208 BAND_PLAN
-;   0x0301 RX_AUDIO          0x0302 TX_AUDIO     0x0303 AUDIO_CONFIG
-;   0x0304 RX_MIX_INFO       0x0305 TX_METER     0x0306 SIDETONE
-;   0x0307 RX_IQ
-;   0x0401 SPECTRUM          0x0402 SPECTRUM_CONFIG
-;   0x0501 STATION_JOINED    0x0502 STATION_LEFT 0x0503 SPOT
-;   0x0504 QSO_EVENT         0x0505 REPEATER_INFO 0x0506 WARNING
-;   0x0507 CHAT_TEXT         0x0510 SCENARIO
-;   0x0601..0x0605           FT8_DECODE_REQ/RES, FT8_ENCODE_REQ/RES, APRS_PACKET
-;   0x0701 PROP_REPORT       0x0702 BAND_CONDITIONS
-;   0x0703 NOISE_FLOOR       0x0704 TIME_SYNC
-;   0x0801 COACH_HINT        0x0802 SKILL_SCORE
+;   0x0205 VFO_SELECT      0x0208 BAND_PLAN
+;   0x0303 AUDIO_CONFIG    0x0306 SIDETONE     0x0307 RX_IQ
+;   0x0402 SPECTRUM_CONFIG
+;   0x0501 STATION_JOINED  0x0502 STATION_LEFT 0x0503 SPOT
+;   0x0504 QSO_EVENT       0x0505 REPEATER_INFO 0x0506 WARNING
+;   0x0507 CHAT_TEXT       0x0510 SCENARIO
+;   0x0601..0x0605         FT8_DECODE_REQ/RES, FT8_ENCODE_REQ/RES, APRS_PACKET
+;   0x0701 PROP_REPORT     0x0702 BAND_CONDITIONS
+;   0x0703 NOISE_FLOOR     0x0704 TIME_SYNC
+;   0x0801 COACH_HINT      0x0802 SKILL_SCORE

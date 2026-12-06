@@ -6,13 +6,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use varp::Caps;
 
+use crate::live::Live;
+
 /// Capabilities this server advertises.
 ///
-/// M0 implements the session plane only — framing, handshake, clock — so the
-/// honest answer is "none of the media capabilities". The set grows with each
-/// milestone; advertising something we cannot deliver would make every client
-/// negotiate a lie.
-pub const SERVER_CAPS: Caps = Caps::NONE;
+/// M1 renders audio and a band scope on the server and ships PCM16, so those
+/// two capabilities are honest. Everything else stays off until its milestone
+/// implements it: a protocol should not negotiate a lie.
+pub const SERVER_CAPS: Caps = Caps(1 << 1); // PCM16
 
 /// Shared, cheaply clonable state.
 #[derive(Debug, Clone)]
@@ -25,6 +26,8 @@ pub struct AppState {
     pub started: Instant,
     /// How long a connection may stay silent before `BYE idle`.
     pub idle_timeout: Duration,
+    /// The band every session attaches to.
+    pub live: Arc<Live>,
     connections: Arc<AtomicU64>,
     sessions: Arc<AtomicU64>,
 }
@@ -37,6 +40,7 @@ impl AppState {
             server_version: env!("CARGO_PKG_VERSION"),
             started: Instant::now(),
             idle_timeout,
+            live: Live::new(0x5EED_1234_ABCD_0001),
             connections: Arc::new(AtomicU64::new(0)),
             sessions: Arc::new(AtomicU64::new(0)),
         }
@@ -44,7 +48,7 @@ impl AppState {
 
     /// Simulation clock, in UTC microseconds.
     ///
-    /// M0 runs the simulation on wall-clock time with zero offset: real
+    /// M1 runs the simulation on wall-clock time with zero offset: real
     /// propagation only becomes convincing when the station's local time is
     /// the real local time. Teaching scenarios will add an offset later, which
     /// is why the offset is already part of `WELCOME`.

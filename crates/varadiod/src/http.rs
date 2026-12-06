@@ -45,6 +45,8 @@ struct Health {
     proto: &'static str,
     uptime_s: u64,
     connections: u64,
+    stations: usize,
+    sample_rate: u32,
 }
 
 async fn healthz(State(app): State<AppState>) -> Json<Health> {
@@ -55,6 +57,8 @@ async fn healthz(State(app): State<AppState>) -> Json<Health> {
         proto: varp::PROTO_ID,
         uptime_s: app.uptime_s(),
         connections: app.connections(),
+        stations: app.live.count(),
+        sample_rate: dsp::SAMPLE_RATE,
     })
 }
 

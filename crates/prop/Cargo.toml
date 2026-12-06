@@ -1,0 +1,13 @@
+[package]
+name = "prop"
+description = "VARadio propagation: link budget, noise floor, antenna gain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+dsp.workspace = true

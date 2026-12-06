@@ -1,0 +1,784 @@
+//! The band engine: stations, the signal bus, and per-listener mixing.
+//!
+//! This is where the architecture's central claim is implemented — that a
+//! receiver hears the *sum of what is physically there*, not a stream someone
+//! routed to it:
+//!
+//! ```text
+//! for each listener:
+//!     y(t) = Σ transmitters  g·m(t)·e^{j2πδt}  +  noise
+//!     audio(t) = Re{ IF_Filter(y(t)) }
+//! ```
+//!
+//! No routing table, no "channel". Two stations that land in the same passband
+//! hear each other because the arithmetic says so, and a station 10 kHz away is
+//! silent because a filter says so.
+
+#![forbid(unsafe_code)]
+#![warn(missing_debug_implementations)]
+
+pub mod rig;
+
+use std::collections::{HashMap, VecDeque};
+use std::f64::consts::PI;
+
+use dsp::{Agc, BLOCK, Complex, ComplexOsc, Rng, SAMPLE_RATE, SsbDemodulator, SsbModulator};
+use prop::{Antenna, GeoPoint};
+use varp::Mode;
+
+pub use rig::{AgcSetting, Applied, Rig};
+
+/// Identifier for a station inside one shard.
+pub type StationId = u32;
+
+/// Transmitters further than this from a listener's tuning are not mixed at all.
+///
+/// It is not a filter: it is the point past which a complex baseband at 16 kHz
+/// would alias, and past which no M1 filter has any passband left anyway.
+pub const MAX_OFFSET_HZ: f64 = 7500.0;
+
+/// Microphone audio buffered per station before the oldest samples are dropped.
+const TX_BUFFER_SAMPLES: usize = BLOCK * 25;
+
+/// Bins in a band-scope frame.
+pub const SPECTRUM_BINS: usize = 256;
+
+/// Width of the band scope, in hertz.
+pub const SPECTRUM_SPAN_HZ: f64 = 60_000.0;
+
+/// Receiver gain applied between the demodulator and the AGC, as a linear
+/// amplitude.
+///
+/// A receiver is not a wire: it has ~120 dB of RF/IF gain before the audio
+/// stage, and the AGC lives at the top of that chain. Without this number the
+/// AGC would be asked to recover 100 dB on its own and would have to be given
+/// an absurd range. 60 dB in the IF plus 60 dB in the AGC puts the M1 noise
+/// floor near −57 dBFS — audible hiss on an empty band, which is exactly what
+/// an open squelch sounds like.
+pub const IF_GAIN: f32 = 1000.0;
+
+/// One station audible in a receiver's passband.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContributorView {
+    /// Transmitting station.
+    pub station_id: StationId,
+    /// Callsign.
+    pub callsign: String,
+    /// Offset from the listener's tuning, in hertz.
+    pub offset_hz: i32,
+    /// Level in the IF bandwidth at full modulation, dBm.
+    pub level_dbm: f32,
+    /// Signal-to-noise ratio in the passband, dB.
+    pub snr_db: f32,
+    /// Emission mode.
+    pub mode: Mode,
+}
+
+/// Transmitter meter readings, computed from the actual envelope.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TxMeterView {
+    /// Peak envelope power, watts.
+    pub pep_w: f32,
+    /// Average power, watts.
+    pub avg_w: f32,
+    /// Standing wave ratio.
+    pub swr: f32,
+    /// ALC activity, percent.
+    pub alc_pct: f32,
+}
+
+/// What one station should be told after a tick.
+#[derive(Debug, Clone)]
+pub struct StationOutput {
+    /// Which station.
+    pub station: StationId,
+    /// Demodulated audio, 16 kHz mono.
+    pub audio: Vec<i16>,
+    /// S-meter reading at the antenna terminals, dBm.
+    pub s_meter_dbm: f32,
+    /// Signal-to-noise ratio in the passband, dB.
+    pub snr_db: f32,
+    /// The station that dominates the passband, if any.
+    pub tx_origin: Option<StationId>,
+    /// Everything audible, strongest first.
+    pub contributors: Vec<ContributorView>,
+    /// Transmitter meters, present only while transmitting.
+    pub meter: Option<TxMeterView>,
+}
+
+/// A band-scope frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpectrumView {
+    /// Frequency of bin zero.
+    pub freq_start_hz: u64,
+    /// Width of one bin.
+    pub bin_width_hz: u16,
+    /// Power represented by a zero byte.
+    pub base_dbm: i32,
+    /// Quantised bins, one decibel per step.
+    pub bins: Vec<u8>,
+}
+
+/// One transmitting station's modulated envelope for this tick.
+struct Envelope {
+    id: StationId,
+    callsign: String,
+    samples: Vec<Complex>,
+    frequency_hz: f64,
+    power_w: f32,
+    antenna: Antenna,
+    position: GeoPoint,
+    mode: Mode,
+}
+
+/// A station in the shard.
+#[derive(Debug)]
+pub struct Station {
+    /// Identifier.
+    pub id: StationId,
+    /// Callsign shown to other stations.
+    pub callsign: String,
+    /// Radio state.
+    pub rig: Rig,
+    /// Where the antenna is.
+    pub position: GeoPoint,
+    /// What the antenna is.
+    pub antenna: Antenna,
+    /// Band the client asked to join.
+    pub band: Option<String>,
+    /// Whether the transmitter is keyed.
+    pub ptt: bool,
+    /// Most recent S-meter reading, dBm.
+    pub last_s_meter_dbm: f32,
+    /// Most recent in-passband SNR, dB.
+    pub last_snr_db: f32,
+
+    tx_queue: VecDeque<f32>,
+    modulator: SsbModulator,
+    demodulator: SsbDemodulator,
+    agc: Agc,
+    agc_setting: AgcSetting,
+    oscillators: HashMap<StationId, (ComplexOsc, f64)>,
+    peak: f32,
+    sum_sq: f32,
+    meter_samples: u32,
+}
+
+impl Station {
+    fn new(id: StationId, callsign: impl Into<String>) -> Self {
+        let rig = Rig::default();
+        let mut demodulator = SsbDemodulator::new(rig.filter_bw_hz);
+        demodulator.set_bandwidth(rig.filter_bw_hz);
+        let mut agc = Agc::new(rig.agc.speed(), SAMPLE_RATE as f32);
+        agc.set_enabled(rig.agc.enabled());
+        let modulator = SsbModulator::new(rig.mode == Mode::Usb);
+        let agc_setting = rig.agc;
+        Self {
+            id,
+            callsign: callsign.into(),
+            position: GeoPoint::new(31.23, 121.47),
+            antenna: Antenna::DIPOLE,
+            band: None,
+            ptt: false,
+            last_s_meter_dbm: -120.0,
+            last_snr_db: 0.0,
+            rig,
+            tx_queue: VecDeque::with_capacity(TX_BUFFER_SAMPLES),
+            modulator,
+            demodulator,
+            agc,
+            agc_setting,
+            oscillators: HashMap::new(),
+            peak: 0.0,
+            sum_sq: 0.0,
+            meter_samples: 0,
+        }
+    }
+
+    /// Push microphone audio, in signed 16-bit samples.
+    pub fn push_mic(&mut self, samples: &[i16]) {
+        for sample in samples {
+            if self.tx_queue.len() >= TX_BUFFER_SAMPLES {
+                self.tx_queue.pop_front();
+            }
+            self.tx_queue.push_back(f32::from(*sample) / 32768.0);
+        }
+    }
+
+    /// Key or unkey the transmitter.
+    ///
+    /// Unkeying drops whatever audio was still queued: a real transmitter does
+    /// not replay the last half second of your voice on the next press.
+    pub fn set_ptt(&mut self, on: bool) {
+        if on && !self.ptt {
+            self.modulator.reset();
+            self.modulator.set_upper(self.rig.mode == Mode::Usb);
+        }
+        if !on {
+            self.tx_queue.clear();
+        }
+        self.ptt = on;
+    }
+
+    /// How many samples of microphone audio are waiting.
+    pub fn queued_mic_samples(&self) -> usize {
+        self.tx_queue.len()
+    }
+
+    fn fill_tx_block(&mut self, block: &mut [f32]) {
+        for sample in block.iter_mut() {
+            *sample = self.tx_queue.pop_front().unwrap_or(0.0);
+        }
+    }
+
+    /// Bring the DSP chain in line with the rig before the next block.
+    ///
+    /// The session layer only touches [`Station::rig`]; everything downstream
+    /// reconciles here, at the top of every tick, so there is exactly one place
+    /// where "the operator turned a knob" becomes "a filter coefficient
+    /// changed".
+    fn sync_radio(&mut self) {
+        if self.demodulator.bandwidth_hz() != self.rig.filter_bw_hz {
+            self.demodulator.set_bandwidth(self.rig.filter_bw_hz);
+        }
+        if self.agc_setting != self.rig.agc {
+            self.agc = Agc::new(self.rig.agc.speed(), SAMPLE_RATE as f32);
+            self.agc_setting = self.rig.agc;
+        }
+        self.agc.set_enabled(self.rig.agc.enabled());
+        self.modulator.set_upper(self.rig.mode == Mode::Usb);
+    }
+}
+
+/// One band's worth of stations.
+#[derive(Debug)]
+pub struct Shard {
+    stations: HashMap<StationId, Station>,
+    next_id: StationId,
+    rng: Rng,
+    ticks: u64,
+}
+
+impl Shard {
+    /// Create an empty shard with a deterministic noise seed.
+    pub fn new(seed: u64) -> Self {
+        Self {
+            stations: HashMap::new(),
+            next_id: 1,
+            rng: Rng::new(seed),
+            ticks: 0,
+        }
+    }
+
+    /// How many ticks (20 ms blocks) have been simulated.
+    pub fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    /// Number of stations.
+    pub fn len(&self) -> usize {
+        self.stations.len()
+    }
+
+    /// Whether the shard is empty.
+    pub fn is_empty(&self) -> bool {
+        self.stations.is_empty()
+    }
+
+    /// Add a station and return its id.
+    pub fn add_station(&mut self, callsign: impl Into<String>) -> StationId {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.stations.insert(id, Station::new(id, callsign));
+        id
+    }
+
+    /// Remove a station.
+    pub fn remove_station(&mut self, id: StationId) -> Option<Station> {
+        self.stations.remove(&id)
+    }
+
+    /// Look up a station.
+    pub fn station(&self, id: StationId) -> Option<&Station> {
+        self.stations.get(&id)
+    }
+
+    /// Look up a station for modification.
+    pub fn station_mut(&mut self, id: StationId) -> Option<&mut Station> {
+        self.stations.get_mut(&id)
+    }
+
+    /// Iterate over every station.
+    pub fn stations(&self) -> impl Iterator<Item = &Station> {
+        self.stations.values()
+    }
+
+    /// Advance the simulation by one 20 ms block.
+    pub fn tick(&mut self) -> Vec<StationOutput> {
+        let Shard {
+            stations,
+            rng,
+            ticks,
+            ..
+        } = self;
+        *ticks += 1;
+
+        // ---- 1. modulate every keyed transmitter --------------------------
+        let mut envelopes: Vec<Envelope> = Vec::new();
+        for station in stations.values_mut() {
+            station.sync_radio();
+            if !station.ptt || !station.rig.can_transmit() {
+                continue;
+            }
+            let mut audio = [0.0f32; BLOCK];
+            station.fill_tx_block(&mut audio);
+
+            let mut samples = vec![Complex::ZERO; BLOCK];
+            station.modulator.set_upper(station.rig.mode == Mode::Usb);
+            station.modulator.process(&audio, &mut samples);
+
+            for sample in &samples {
+                let magnitude = sample.norm();
+                station.peak = station.peak.max(magnitude);
+                station.sum_sq += magnitude * magnitude;
+                station.meter_samples += 1;
+            }
+
+            envelopes.push(Envelope {
+                id: station.id,
+                callsign: station.callsign.clone(),
+                samples,
+                frequency_hz: station.rig.transmit_frequency_hz() as f64,
+                power_w: station.rig.power_w as f32,
+                antenna: station.antenna,
+                position: station.position,
+                mode: station.rig.mode,
+            });
+        }
+
+        // ---- 2. mix and demodulate for every listener ---------------------
+        let mut outputs = Vec::with_capacity(stations.len());
+        for station in stations.values_mut() {
+            let listen_hz = station.rig.receive_frequency_hz() as f64;
+            let bandwidth = station.rig.filter_bw_hz;
+            let listen_position = station.position;
+            let listen_antenna = station.antenna;
+            let front_end =
+                -(station.rig.att_db as f32) + if station.rig.preamp { 10.0 } else { 0.0 };
+            let noise_dbm = prop::noise_floor_dbm(bandwidth as f32);
+
+            let mut accumulator = vec![Complex::ZERO; BLOCK];
+            let mut contributors: Vec<ContributorView> = Vec::new();
+
+            for envelope in &envelopes {
+                if envelope.id == station.id {
+                    continue;
+                }
+                let delta = envelope.frequency_hz - listen_hz;
+                if delta.abs() > MAX_OFFSET_HZ {
+                    continue;
+                }
+
+                let link = prop::link(
+                    envelope.position,
+                    envelope.antenna,
+                    envelope.power_w,
+                    listen_position,
+                    listen_antenna,
+                    listen_hz as f32,
+                );
+
+                // Front-end and filter selectivity, applied to the estimate.
+                let selectivity = crate::selectivity_db(delta, bandwidth);
+                let level_dbm = link.rx_power_dbm + selectivity + front_end;
+                let amplitude = prop::dbm_to_amplitude(level_dbm);
+
+                let entry = station
+                    .oscillators
+                    .entry(envelope.id)
+                    .or_insert_with(|| (ComplexOsc::new(delta as f32, SAMPLE_RATE as f32), delta));
+                if (entry.1 - delta).abs() > 0.01 {
+                    entry.0.set_frequency(delta as f32, SAMPLE_RATE as f32);
+                    entry.1 = delta;
+                }
+                let oscillator = &mut entry.0;
+
+                for (acc, sample) in accumulator.iter_mut().zip(envelope.samples.iter()) {
+                    let phase = oscillator.next_sample();
+                    let scaled = sample.scale(amplitude);
+                    acc.re += scaled.re * phase.re - scaled.im * phase.im;
+                    acc.im += scaled.re * phase.im + scaled.im * phase.re;
+                }
+
+                contributors.push(ContributorView {
+                    station_id: envelope.id,
+                    callsign: envelope.callsign.clone(),
+                    offset_hz: delta as i32,
+                    level_dbm,
+                    snr_db: level_dbm - noise_dbm,
+                    mode: envelope.mode,
+                });
+            }
+
+            contributors.sort_by(|a, b| b.level_dbm.total_cmp(&a.level_dbm));
+
+            let noise_amplitude = prop::dbm_to_amplitude(noise_dbm);
+            dsp::noise::add_awgn(&mut accumulator, noise_amplitude, rng);
+
+            let mut audio = vec![0.0f32; BLOCK];
+            let in_band_power = station.demodulator.process(&accumulator, &mut audio);
+            let s_meter_dbm = prop::power_to_dbm(in_band_power);
+
+            for sample in &mut audio {
+                *sample *= IF_GAIN;
+            }
+
+            let noise_power = noise_amplitude * noise_amplitude;
+            let signal_power: f32 = contributors
+                .iter()
+                .map(|c| prop::dbm_to_amplitude(c.level_dbm).powi(2))
+                .sum();
+            let snr_db = if signal_power <= 0.0 {
+                0.0
+            } else {
+                10.0 * (signal_power / noise_power).log10()
+            };
+
+            station.agc.process_block(&mut audio);
+            station.last_s_meter_dbm = s_meter_dbm;
+            station.last_snr_db = snr_db;
+
+            let audio: Vec<i16> = audio
+                .iter()
+                .map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16)
+                .collect();
+
+            let meter = if station.ptt && station.meter_samples > 0 {
+                let samples = station.meter_samples as f32;
+                let pep = station.rig.power_w as f32 * station.peak * station.peak;
+                let avg = station.rig.power_w as f32 * (station.sum_sq / samples);
+                let meter = TxMeterView {
+                    pep_w: pep,
+                    avg_w: avg,
+                    swr: 1.15,
+                    alc_pct: (pep / (station.rig.power_w as f32).max(1.0) * 40.0).min(100.0),
+                };
+                station.peak = 0.0;
+                station.sum_sq = 0.0;
+                station.meter_samples = 0;
+                Some(meter)
+            } else {
+                None
+            };
+
+            outputs.push(StationOutput {
+                station: station.id,
+                audio,
+                s_meter_dbm,
+                snr_db,
+                tx_origin: contributors.first().map(|c| c.station_id),
+                contributors,
+                meter,
+            });
+        }
+
+        // ---- 3. forget oscillators for stations that left ------------------
+        let live: Vec<StationId> = stations.keys().copied().collect();
+        for station in stations.values_mut() {
+            station.oscillators.retain(|id, _| live.contains(id));
+        }
+
+        outputs
+    }
+
+    /// Build a band-scope frame centred on a station's tuning.
+    pub fn spectrum(&self, id: StationId) -> Option<SpectrumView> {
+        let listener = self.stations.get(&id)?;
+        let centre = listener.rig.receive_frequency_hz() as f64;
+        let start = centre - SPECTRUM_SPAN_HZ / 2.0;
+        let bin_width = SPECTRUM_SPAN_HZ / SPECTRUM_BINS as f64;
+        let base_dbm: i32 = -140;
+
+        let mut bins = vec![0u8; SPECTRUM_BINS];
+        for (index, bin) in bins.iter_mut().enumerate() {
+            let bin_centre = start + (index as f64 + 0.5) * bin_width;
+            let noise = prop::noise_floor_dbm(bin_width as f32);
+            let mut best = noise;
+
+            for transmitter in self.stations.values() {
+                if !transmitter.ptt || transmitter.id == id || !transmitter.rig.can_transmit() {
+                    continue;
+                }
+                let offset = transmitter.rig.transmit_frequency_hz() as f64 - bin_centre;
+                if offset.abs() > 20_000.0 {
+                    continue;
+                }
+                let link = prop::link(
+                    transmitter.position,
+                    transmitter.antenna,
+                    transmitter.rig.power_w as f32,
+                    listener.position,
+                    listener.antenna,
+                    centre as f32,
+                );
+                let selectivity = crate::selectivity_db(offset, transmitter.rig.filter_bw_hz);
+                let level = link.rx_power_dbm + selectivity;
+                if level > best {
+                    best = level;
+                }
+            }
+
+            let quantised = ((best - base_dbm as f32).clamp(0.0, 255.0)) as u8;
+            *bin = quantised;
+        }
+
+        Some(SpectrumView {
+            freq_start_hz: start.max(0.0) as u64,
+            bin_width_hz: bin_width.round() as u16,
+            base_dbm,
+            bins,
+        })
+    }
+}
+
+/// How much of a signal centred `offset_hz` away survives the IF filter.
+///
+/// A raised cosine on the offset is a crude stand-in for the filter's shape
+/// factor, but it produces the right *feel*: stations just outside the passband
+/// are attenuated rather than switched off, which is exactly the experience
+/// that makes an operator reach for the narrow filter.
+pub fn selectivity_db(offset_hz: f64, bandwidth_hz: u32) -> f32 {
+    let half = f64::from(bandwidth_hz) / 2.0;
+    // Deliberately wider than the nominal bandwidth: real filters have skirts.
+    let shoulder = half * 1.35;
+    let distance = offset_hz.abs();
+
+    if distance <= half * 0.55 {
+        return 0.0;
+    }
+    if distance >= shoulder * 2.2 {
+        return -90.0;
+    }
+
+    let t = ((distance - half * 0.55) / (shoulder * 2.2 - half * 0.55)).clamp(0.0, 1.0);
+    // 0 dB at the centre, falling to −90 dB by the far skirt.
+    (-90.0 * (0.5 - 0.5 * (PI * t).cos())) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use varp::RigSet;
+
+    fn tone(samples: usize, hz: f32, amplitude: f32) -> Vec<i16> {
+        (0..samples)
+            .map(|i| {
+                let phase =
+                    2.0 * std::f64::consts::PI * f64::from(hz) * i as f64 / f64::from(SAMPLE_RATE);
+                ((phase.sin() * f64::from(amplitude)) * 32767.0) as i16
+            })
+            .collect()
+    }
+
+    fn rms(samples: &[i16]) -> f32 {
+        let sum: f64 = samples.iter().map(|s| f64::from(*s) * f64::from(*s)).sum();
+        (sum / samples.len() as f64).sqrt() as f32
+    }
+
+    /// Feed `blocks` blocks of a tone and return the outputs of the *last* tick.
+    ///
+    /// Pushing and ticking in lockstep matters: a tick with an empty microphone
+    /// queue transmits silence, so measuring the block after the audio runs out
+    /// measures the noise floor, not the signal.
+    fn feed(shard: &mut Shard, id: StationId, blocks: usize, hz: f32) -> Vec<StationOutput> {
+        let mut last = Vec::new();
+        for _ in 0..blocks {
+            shard
+                .station_mut(id)
+                .unwrap()
+                .push_mic(&tone(BLOCK, hz, 0.5));
+            last = shard.tick();
+        }
+        last
+    }
+
+    #[test]
+    fn a_station_cannot_hear_itself() {
+        let mut shard = Shard::new(1);
+        let a = shard.add_station("Q1A");
+        shard.station_mut(a).unwrap().set_ptt(true);
+        let outputs = feed(&mut shard, a, 10, 1000.0);
+        let own = outputs.iter().find(|o| o.station == a).unwrap();
+        assert!(own.contributors.is_empty(), "self appeared in the passband");
+        assert!(own.tx_origin.is_none());
+    }
+
+    #[test]
+    fn two_stations_on_the_same_frequency_hear_each_other() {
+        let mut shard = Shard::new(2);
+        let a = shard.add_station("Q1A");
+        let b = shard.add_station("Q1B");
+        // Put B a few hundred kilometres away so the path loss is realistic.
+        shard.station_mut(b).unwrap().position = GeoPoint::new(32.06, 118.80);
+        shard.station_mut(a).unwrap().set_ptt(true);
+        shard.station_mut(a).unwrap().rig.mode = Mode::Lsb;
+
+        let outputs = feed(&mut shard, a, 40, 1000.0);
+        let received = outputs.iter().find(|o| o.station == b).unwrap();
+
+        assert_eq!(received.tx_origin, Some(a));
+        assert_eq!(received.contributors.len(), 1);
+        assert_eq!(received.contributors[0].callsign, "Q1A");
+
+        // The audio must actually carry a signal, not just noise.
+        let level = rms(&received.audio);
+        assert!(level > 400.0, "B heard nothing, RMS {level}");
+        assert!(
+            received.s_meter_dbm > -110.0,
+            "S-meter {}",
+            received.s_meter_dbm
+        );
+    }
+
+    #[test]
+    fn ten_kilohertz_away_is_silence() {
+        let mut shard = Shard::new(3);
+        let a = shard.add_station("Q1A");
+        let b = shard.add_station("Q1B");
+        shard.station_mut(b).unwrap().position = GeoPoint::new(32.06, 118.80);
+        shard.station_mut(b).unwrap().rig.apply(&RigSet {
+            rx_freq_hz: Some(7_040_000),
+            ..RigSet::default()
+        });
+        shard.station_mut(a).unwrap().set_ptt(true);
+
+        let outputs = feed(&mut shard, a, 40, 1000.0);
+        let received = outputs.iter().find(|o| o.station == b).unwrap();
+
+        assert!(
+            received.contributors.is_empty(),
+            "10 kHz away should be outside the passband"
+        );
+        assert!(received.tx_origin.is_none());
+        // What is left is the noise floor — a real receiver is never silent.
+        assert!(
+            received.s_meter_dbm < -105.0,
+            "10 kHz away leaked a signal, S-meter {}",
+            received.s_meter_dbm
+        );
+    }
+
+    #[test]
+    fn a_hundred_watts_beats_five_watts_on_the_s_meter() {
+        let mut shard = Shard::new(4);
+        let strong = shard.add_station("Q1STRONG");
+        let weak = shard.add_station("Q1WEAK");
+        let listener = shard.add_station("Q1RX");
+        shard.station_mut(listener).unwrap().position = GeoPoint::new(32.06, 118.80);
+
+        shard.station_mut(strong).unwrap().rig.power_w = 100;
+        shard.station_mut(weak).unwrap().rig.power_w = 5;
+        // Put the two transmitters on different frequencies so each can be
+        // measured on its own.
+        shard.station_mut(weak).unwrap().rig.apply(&RigSet {
+            rx_freq_hz: Some(7_031_000),
+            ..RigSet::default()
+        });
+
+        shard.station_mut(strong).unwrap().set_ptt(true);
+        let strong_level = feed(&mut shard, strong, 40, 1000.0)
+            .into_iter()
+            .find(|o| o.station == listener)
+            .unwrap()
+            .s_meter_dbm;
+
+        shard.station_mut(strong).unwrap().set_ptt(false);
+        shard.station_mut(weak).unwrap().set_ptt(true);
+        let weak_level = feed(&mut shard, weak, 40, 1000.0)
+            .into_iter()
+            .find(|o| o.station == listener)
+            .unwrap()
+            .s_meter_dbm;
+
+        let difference = strong_level - weak_level;
+        assert!(
+            difference > 8.0,
+            "100 W vs 5 W only differed by {difference:.1} dB"
+        );
+        assert!(
+            difference < 20.0,
+            "100 W vs 5 W differed by {difference:.1} dB (expect ~13)"
+        );
+    }
+
+    #[test]
+    fn unkeying_does_not_replay_stale_audio() {
+        let mut shard = Shard::new(5);
+        let a = shard.add_station("Q1A");
+        shard
+            .station_mut(a)
+            .unwrap()
+            .push_mic(&tone(64, 1000.0, 0.5));
+        assert_eq!(shard.station_mut(a).unwrap().queued_mic_samples(), 64);
+        shard.station_mut(a).unwrap().set_ptt(true);
+        shard.station_mut(a).unwrap().set_ptt(false);
+        assert_eq!(shard.station_mut(a).unwrap().queued_mic_samples(), 0);
+    }
+
+    #[test]
+    fn spectrum_shows_the_transmitter_as_a_peak() {
+        let mut shard = Shard::new(6);
+        let a = shard.add_station("Q1A");
+        let b = shard.add_station("Q1B");
+        shard.station_mut(b).unwrap().position = GeoPoint::new(32.06, 118.80);
+        shard.station_mut(a).unwrap().set_ptt(true);
+        shard
+            .station_mut(a)
+            .unwrap()
+            .push_mic(&tone(BLOCK, 1000.0, 0.5));
+
+        let view = shard.spectrum(b).unwrap();
+        assert_eq!(view.bins.len(), SPECTRUM_BINS);
+        let loudest = *view.bins.iter().max().unwrap();
+        let quietest = *view.bins.iter().min().unwrap();
+        assert!(
+            loudest > quietest + 40,
+            "no peak visible: {quietest}..{loudest}"
+        );
+        // The peak should sit near the middle where A is tuned.
+        let peak_index = view.bins.iter().position(|b| *b == loudest).unwrap();
+        assert!(peak_index.abs_diff(SPECTRUM_BINS / 2) < 12);
+    }
+
+    #[test]
+    fn selectivity_falls_off_outside_the_passband() {
+        assert_eq!(selectivity_db(0.0, 2400), 0.0);
+        assert_eq!(selectivity_db(100.0, 2400), 0.0);
+        let edge = selectivity_db(1500.0, 2400);
+        assert!(edge < -3.0 && edge > -90.0, "{edge}");
+        assert!(selectivity_db(7000.0, 2400) <= -89.0);
+    }
+
+    #[test]
+    fn removing_a_station_stops_it_being_heard() {
+        let mut shard = Shard::new(7);
+        let a = shard.add_station("Q1A");
+        let b = shard.add_station("Q1B");
+        shard.station_mut(a).unwrap().set_ptt(true);
+        feed(&mut shard, a, 30, 1000.0);
+        assert!(
+            !shard
+                .tick()
+                .iter()
+                .find(|o| o.station == b)
+                .unwrap()
+                .contributors
+                .is_empty()
+        );
+
+        shard.remove_station(a);
+        let outputs = shard.tick();
+        assert_eq!(outputs.len(), 1);
+        assert!(outputs[0].contributors.is_empty());
+    }
+}

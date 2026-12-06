@@ -15,6 +15,12 @@ use crate::error::VarpError;
 use crate::frame::{Flags, Frame, FrameHeader, MsgType};
 use crate::types::{ErrorCode, Profile};
 
+pub mod audio;
+pub mod rig;
+
+pub use audio::{Codec, Contributor, RxAudio, RxMixInfo, Spectrum, TxAudio, TxMeter};
+pub use rig::{BandJoin, BandLeave, GeoPoint, Ptt, PttSource, RigSet, RigState, StationDefine};
+
 // ---------------------------------------------------------------------------
 // Payload structs
 // ---------------------------------------------------------------------------
@@ -364,6 +370,28 @@ pub enum Message {
     Ping(Ping),
     /// Round-trip reply.
     Pong(Pong),
+    /// Station identity, position and antenna.
+    StationDefine(StationDefine),
+    /// Requested receiver/transmitter settings.
+    RigSet(RigSet),
+    /// Authoritative settings after clamping.
+    RigState(RigState),
+    /// Push-to-talk.
+    Ptt(Ptt),
+    /// Attach to a band.
+    BandJoin(BandJoin),
+    /// Detach from a band.
+    BandLeave(BandLeave),
+    /// Demodulated audio.
+    RxAudio(RxAudio),
+    /// Microphone or data audio.
+    TxAudio(TxAudio),
+    /// Transmitter meter readings.
+    TxMeter(TxMeter),
+    /// Who is inside the passband.
+    RxMixInfo(RxMixInfo),
+    /// Band scope bins.
+    Spectrum(Spectrum),
     /// A type this build does not implement; bytes preserved verbatim.
     Unknown {
         /// The wire type.
@@ -385,6 +413,17 @@ impl Message {
             Message::Error(_) => MsgType::ERROR,
             Message::Ping(_) => MsgType::PING,
             Message::Pong(_) => MsgType::PONG,
+            Message::StationDefine(_) => MsgType::STATION_DEFINE,
+            Message::RigSet(_) => MsgType::RIG_SET,
+            Message::RigState(_) => MsgType::RIG_STATE,
+            Message::Ptt(_) => MsgType::PTT,
+            Message::BandJoin(_) => MsgType::BAND_JOIN,
+            Message::BandLeave(_) => MsgType::BAND_LEAVE,
+            Message::RxAudio(_) => MsgType::RX_AUDIO,
+            Message::TxAudio(_) => MsgType::TX_AUDIO,
+            Message::TxMeter(_) => MsgType::TX_METER,
+            Message::RxMixInfo(_) => MsgType::RX_MIX_INFO,
+            Message::Spectrum(_) => MsgType::SPECTRUM,
             Message::Unknown { msg_type, .. } => *msg_type,
         }
     }
@@ -409,6 +448,21 @@ impl Message {
             Message::Error(m) => m.to_map(),
             Message::Ping(m) => m.to_map(),
             Message::Pong(m) => m.to_map(),
+            Message::StationDefine(m) => m.to_map(),
+            Message::RigSet(m) => {
+                let mut w = MapWriter::with_capacity(15);
+                m.write_into(&mut w);
+                w.build()
+            }
+            Message::RigState(m) => m.to_map(),
+            Message::Ptt(m) => m.to_map(),
+            Message::BandJoin(m) => m.to_map(),
+            Message::BandLeave(m) => m.to_map(),
+            Message::RxAudio(m) => m.to_map(),
+            Message::TxAudio(m) => m.to_map(),
+            Message::TxMeter(m) => m.to_map(),
+            Message::RxMixInfo(m) => m.to_map(),
+            Message::Spectrum(m) => m.to_map(),
             Message::Unknown { payload, .. } => return Ok(payload.clone()),
         };
         cbor::to_vec(&value)
@@ -436,6 +490,17 @@ impl Message {
             MsgType::ERROR => Message::Error(ErrorMsg::from_map(&r)?),
             MsgType::PING => Message::Ping(Ping::from_map(&r)?),
             MsgType::PONG => Message::Pong(Pong::from_map(&r)?),
+            MsgType::STATION_DEFINE => Message::StationDefine(StationDefine::from_map(&r)?),
+            MsgType::RIG_SET => Message::RigSet(RigSet::read(&r)?),
+            MsgType::RIG_STATE => Message::RigState(RigState::from_map(&r)?),
+            MsgType::PTT => Message::Ptt(Ptt::from_map(&r)?),
+            MsgType::BAND_JOIN => Message::BandJoin(BandJoin::from_map(&r)?),
+            MsgType::BAND_LEAVE => Message::BandLeave(BandJoin::from_map(&r)?),
+            MsgType::RX_AUDIO => Message::RxAudio(RxAudio::from_map(&r)?),
+            MsgType::TX_AUDIO => Message::TxAudio(TxAudio::from_map(&r)?),
+            MsgType::TX_METER => Message::TxMeter(TxMeter::from_map(&r)?),
+            MsgType::RX_MIX_INFO => Message::RxMixInfo(RxMixInfo::from_map(&r)?),
+            MsgType::SPECTRUM => Message::Spectrum(Spectrum::from_map(&r)?),
             other => Message::Unknown {
                 msg_type: other,
                 payload: payload.to_vec(),
@@ -495,6 +560,7 @@ impl Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::{AgcMode, Mode};
 
     fn hello() -> Hello {
         Hello {
@@ -639,5 +705,159 @@ mod tests {
         let payload = m.encode_payload().unwrap();
         let r = MapReader::new(cbor::from_slice(&payload).unwrap()).unwrap();
         assert!(!r.keys().contains(&4));
+    }
+
+    fn m1_messages() -> Vec<Message> {
+        vec![
+            Message::StationDefine(StationDefine {
+                callsign: "Q1ABC".into(),
+                license: "general".into(),
+                region: "IARU-R3".into(),
+                position: GeoPoint::from_degrees(31.2304, 121.4737),
+                antenna_id: "dipole-40".into(),
+                max_power_w: 100,
+                qth: Some("Shanghai".into()),
+            }),
+            Message::RigSet(RigSet {
+                rx_freq_hz: Some(7_030_000),
+                mode: Some(Mode::Usb),
+                power_w: Some(100),
+                ..RigSet::default()
+            }),
+            Message::RigState(RigState {
+                settings: RigSet {
+                    rx_freq_hz: Some(7_030_000),
+                    tx_freq_hz: Some(7_030_000),
+                    mode: Some(Mode::Lsb),
+                    filter_bw_hz: Some(2400),
+                    agc: Some(AgcMode::Slow),
+                    power_w: Some(100),
+                    notch_hz: Some(vec![-600, 900]),
+                    ..RigSet::default()
+                },
+                s_meter_dbm: -73,
+                snr_db_x10: 243,
+                rejection: Some("clamped to licence limit".into()),
+            }),
+            Message::Ptt(Ptt {
+                on: true,
+                source: PttSource::Mic,
+            }),
+            Message::BandJoin(BandJoin { band: "40m".into() }),
+            Message::BandLeave(BandJoin { band: "40m".into() }),
+            Message::RxAudio(RxAudio {
+                codec: Codec::Pcm16,
+                channels: 1,
+                sample_rate: 16_000,
+                frame_samples: 320,
+                tx_origin: 7,
+                data: vec![0x01, 0x02, 0xfd, 0xff],
+            }),
+            Message::TxAudio(TxAudio {
+                codec: Codec::Pcm16,
+                channels: 1,
+                sample_rate: 16_000,
+                frame_samples: 320,
+                data: vec![0x10, 0x20],
+            }),
+            Message::TxMeter(TxMeter {
+                pep_w_x10: 1000,
+                avg_w_x10: 500,
+                swr_x100: 112,
+                alc_pct: 12,
+            }),
+            Message::RxMixInfo(RxMixInfo {
+                contributors: vec![
+                    Contributor {
+                        station_id: 3,
+                        callsign: "Q2XYZ".into(),
+                        offset_hz: -220,
+                        level_dbm: -74,
+                        snr_db_x10: 180,
+                        mode: Mode::Lsb,
+                    },
+                    Contributor {
+                        station_id: 9,
+                        callsign: "Q7DEF".into(),
+                        offset_hz: 1400,
+                        level_dbm: -103,
+                        snr_db_x10: 30,
+                        mode: Mode::Usb,
+                    },
+                ],
+            }),
+            Message::Spectrum(Spectrum {
+                freq_start_hz: 7_000_000,
+                bin_width_hz: 50,
+                bin_count: 512,
+                base_dbm: -140,
+                bins: vec![0, 64, 128, 255],
+            }),
+        ]
+    }
+
+    #[test]
+    fn m1_messages_roundtrip() {
+        for message in m1_messages() {
+            let ty = message.msg_type();
+            assert!(ty.is_implemented(), "{ty} must be marked implemented");
+            let payload = message.encode_payload().unwrap();
+            let decoded = Message::decode_payload(ty, &payload).unwrap();
+            assert_eq!(decoded, message, "roundtrip failed for {ty}");
+
+            // And again through a whole frame.
+            let bytes = message.to_bytes(1, 42, 1_700_000_000_000_000).unwrap();
+            let (back, header, used) = Message::from_bytes(&bytes).unwrap();
+            assert_eq!(used, bytes.len());
+            assert_eq!(header.msg_type, ty);
+            assert_eq!(back, message);
+        }
+    }
+
+    #[test]
+    fn rig_set_absent_fields_stay_absent() {
+        let sparse = RigSet {
+            mode: Some(Mode::Cw),
+            ..RigSet::default()
+        };
+        let payload = Message::RigSet(sparse.clone()).encode_payload().unwrap();
+        let r = MapReader::new(cbor::from_slice(&payload).unwrap()).unwrap();
+        assert_eq!(r.len(), 1, "only the present field may be encoded");
+        assert_eq!(r.keys(), vec![3]);
+
+        let decoded = Message::decode_payload(MsgType::RIG_SET, &payload).unwrap();
+        assert_eq!(decoded, Message::RigSet(sparse));
+    }
+
+    #[test]
+    fn rig_set_merge_is_partial() {
+        let mut base = RigSet {
+            rx_freq_hz: Some(7_030_000),
+            mode: Some(Mode::Lsb),
+            power_w: Some(100),
+            ..RigSet::default()
+        };
+        base.merge_from(&RigSet {
+            mode: Some(Mode::Usb),
+            ..RigSet::default()
+        });
+        assert_eq!(base.mode, Some(Mode::Usb));
+        assert_eq!(
+            base.rx_freq_hz,
+            Some(7_030_000),
+            "untouched fields must survive"
+        );
+        assert_eq!(base.power_w, Some(100));
+    }
+
+    #[test]
+    fn unknown_mode_is_rejected_not_guessed() {
+        let mut w = MapWriter::new();
+        w.put_u64(3, 200); // not a registered mode
+        let payload = cbor::to_vec(&w.build()).unwrap();
+        assert!(matches!(
+            Message::decode_payload(MsgType::RIG_SET, &payload),
+            Err(VarpError::OutOfRange { field: "mode", .. })
+        ));
     }
 }

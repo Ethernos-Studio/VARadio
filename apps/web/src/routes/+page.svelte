@@ -1,41 +1,64 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import CapabilityGrid from '../lib/components/CapabilityGrid.svelte';
 	import FrameLog from '../lib/components/FrameLog.svelte';
-	import Panel from '../lib/components/Panel.svelte';
+	import Scope from '../lib/components/Scope.svelte';
+	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
-		MSG,
+		MODE,
+		MODE_NAMES,
 		PROTO_ID,
 		VarpClient,
 		capsOf,
-		describeCaps,
+		formatSMeter,
+		modeName,
 		type AuthResultMsg,
 		type ConnState,
+		type Contributor,
 		type ErrorMsg,
 		type LogEntry,
-		type RttSample,
+		type RigSet,
+		type RigState,
+		type Spectrum,
+		type TxMeter,
 		type VarpMessage,
 		type WelcomeMsg
 	} from '../lib/varp/index';
 
-	type StepState = 'idle' | 'active' | 'ok' | 'fail';
-	interface Step {
+	interface Band {
 		id: string;
 		label: string;
-		detail: string;
-		state: StepState;
+		low: number;
+		high: number;
+		dial: number;
+		mode: number;
 	}
 
-	function defaultSteps(): Step[] {
-		return [
-			{ id: 'ws', label: 'WebSocket', detail: '传输层建立', state: 'idle' },
-			{ id: 'hello', label: 'HELLO →', detail: '客户端声明版本与能力', state: 'idle' },
-			{ id: 'welcome', label: '← WELCOME', detail: '服务端身份、时钟、限制', state: 'idle' },
-			{ id: 'auth', label: 'AUTH →', detail: '身份令牌（M0 游客）', state: 'idle' },
-			{ id: 'result', label: '← AUTH_RESULT', detail: '呼号与策略', state: 'idle' }
-		];
-	}
+	const BANDS: Band[] = [
+		{ id: '160m', label: '160m', low: 1_800_000, high: 2_000_000, dial: 1_840_000, mode: MODE.LSB },
+		{ id: '80m', label: '80m', low: 3_500_000, high: 4_000_000, dial: 3_700_000, mode: MODE.LSB },
+		{ id: '40m', label: '40m', low: 7_000_000, high: 7_300_000, dial: 7_030_000, mode: MODE.LSB },
+		{ id: '30m', label: '30m', low: 10_100_000, high: 10_150_000, dial: 10_120_000, mode: MODE.USB },
+		{ id: '20m', label: '20m', low: 14_000_000, high: 14_350_000, dial: 14_200_000, mode: MODE.USB },
+		{ id: '17m', label: '17m', low: 18_068_000, high: 18_168_000, dial: 18_100_000, mode: MODE.USB },
+		{ id: '15m', label: '15m', low: 21_000_000, high: 21_450_000, dial: 21_250_000, mode: MODE.USB },
+		{ id: '12m', label: '12m', low: 24_890_000, high: 24_990_000, dial: 24_940_000, mode: MODE.USB },
+		{ id: '10m', label: '10m', low: 28_000_000, high: 29_700_000, dial: 28_400_000, mode: MODE.USB }
+	];
+
+	const QTHS = [
+		{ name: '上海', lat: 31.23, lon: 121.47 },
+		{ name: '成都', lat: 30.57, lon: 104.07 },
+		{ name: '北京', lat: 39.9, lon: 116.41 },
+		{ name: '广州', lat: 23.13, lon: 113.26 },
+		{ name: '台北', lat: 25.03, lon: 121.57 },
+		{ name: '东京', lat: 35.68, lon: 139.69 },
+		{ name: '首尔', lat: 37.57, lon: 126.98 },
+		{ name: '新加坡', lat: 1.35, lon: 103.82 }
+	];
+
+	/** Client capabilities offered at handshake. */
+	const CLIENT_CAPS = capsOf('PCM16', 'SPECTRUM', 'MIX_INFO');
 
 	function defaultUrl(): string {
 		if (typeof location === 'undefined' || !location.host) return 'ws://127.0.0.1:8080/ws';
@@ -45,28 +68,35 @@
 	let connState = $state<ConnState>('idle');
 	let statusDetail = $state('尚未连接');
 	let url = $state(defaultUrl());
-	let profile = $state(1);
-	let clientCaps = $state<bigint>(
-		capsOf(
-			'OPUS',
-			'PCM16',
-			'IQ_12K',
-			'SPECTRUM',
-			'MIX_INFO',
-			'PROP_REPORT',
-			'DUAL_VFO',
-			'COACH',
-			'TEXT_KEYER',
-			'UDP_AUDIO'
-		)
-	);
 	let welcome = $state<WelcomeMsg | null>(null);
 	let authResult = $state<AuthResultMsg | null>(null);
 	let lastError = $state<ErrorMsg | null>(null);
+	let rig = $state<RigState | null>(null);
+	let spectrum = $state<Spectrum | null>(null);
+	let contributors = $state<Contributor[]>([]);
+	let meter = $state<TxMeter | null>(null);
 	let entries = $state<LogEntry[]>([]);
-	let samples = $state<RttSample[]>([]);
-	let steps = $state<Step[]>(defaultSteps());
+	let transmitting = $state(false);
+	let audioReady = $state(false);
+	let qthIndex = $state(0);
+	let volume = $state(0.85);
 	let client: VarpClient | null = null;
+	let radioAudio: RadioAudio | null = null;
+
+	const band = $derived(
+		BANDS.find(
+			(b) =>
+				(rig?.settings.rxFreqHz ?? 0) >= b.low && (rig?.settings.rxFreqHz ?? 0) <= b.high
+		) ?? BANDS[2]!
+	);
+	const freq = $derived(rig?.settings.rxFreqHz ?? 7_030_000);
+	const mode = $derived(rig?.settings.mode ?? MODE.LSB);
+	const bandwidth = $derived(rig?.settings.filterBwHz ?? 2400);
+	const power = $derived(rig?.settings.powerW ?? 100);
+	const sMeter = $derived(rig ? formatSMeter(rig.sMeterDbm) : '—');
+	const sBars = $derived(
+		rig ? Math.max(0, Math.min(1, (rig.sMeterDbm + 121) / 48)) : 0
+	);
 
 	const stateLabel: Record<ConnState, string> = {
 		idle: '未连接',
@@ -77,344 +107,442 @@
 		failed: '错误'
 	};
 
-	let serverCaps = $derived(welcome?.capabilities ?? 0n);
-	let negotiated = $derived(welcome ? clientCaps & welcome.capabilities : 0n);
-
-	let rtt = $derived.by(() => {
-		if (samples.length === 0) return null;
-		const values = samples.map((s) => s.rttMs);
-		const avg = values.reduce((a, b) => a + b, 0) / values.length;
-		const jitter =
-			values.length > 1
-				? Math.sqrt(values.reduce((a, b) => a + (b - avg) ** 2, 0) / values.length)
-				: 0;
-		const lastSample = samples[samples.length - 1];
-		return {
-			last: values[values.length - 1],
-			min: Math.min(...values),
-			max: Math.max(...values),
-			avg,
-			jitter,
-			offset: lastSample ? lastSample.offsetMs : null,
-			count: values.length
-		};
-	});
-
-	let spark = $derived.by(() => {
-		const values = samples.slice(-40).map((s) => s.rttMs);
-		if (values.length < 2) return '';
-		const min = Math.min(...values);
-		const span = Math.max(Math.max(...values) - min, 0.4);
-		return values
-			.map((v, i) => {
-				const x = (i / (values.length - 1)) * 200;
-				const y = 36 - ((v - min) / span) * 30 - 3;
-				return `${x.toFixed(1)},${y.toFixed(1)}`;
-			})
-			.join(' ');
-	});
-
-	function setStep(id: string, state: StepState) {
-		const step = steps.find((s) => s.id === id);
-		if (step) step.state = state;
-	}
-
-	function failActiveSteps() {
-		for (const step of steps) {
-			if (step.state === 'active') step.state = 'fail';
-		}
-	}
-
-	function resetSteps() {
-		steps = defaultSteps();
-	}
-
 	function handleState(state: ConnState, detail?: string) {
 		connState = state;
 		statusDetail = detail ?? '';
-		if (state === 'connecting') {
-			resetSteps();
-			setStep('ws', 'active');
+		if (state === 'ready') {
+			// The socket is up. Audio waits for a gesture: browsers refuse to
+			// start an AudioContext before the user has touched the page.
+			statusDetail = '就绪 · 点击页面或按住发射开启音频';
 		}
-		if (state === 'failed' || state === 'closed') {
-			failActiveSteps();
-		}
-	}
-
-	function handleLog(entry: LogEntry) {
-		entries = [entry, ...entries].slice(0, 80);
-		if (entry.dir === 'tx' && entry.type === MSG.HELLO) {
-			setStep('ws', 'ok');
-			setStep('hello', 'ok');
-			setStep('welcome', 'active');
-		}
-		if (entry.dir === 'tx' && entry.type === MSG.AUTH) {
-			setStep('auth', 'ok');
-			setStep('result', 'active');
+		if (state === 'closed' || state === 'failed') {
+			transmitting = false;
+			radioAudio?.setTransmitting(false);
 		}
 	}
 
 	function handleMessage(message: VarpMessage) {
 		if (message.kind === 'welcome') {
 			welcome = message.welcome;
-			setStep('welcome', 'ok');
-			setStep('auth', 'active');
 		} else if (message.kind === 'auth-result') {
 			authResult = message.result;
-			setStep('result', message.result.ok ? 'ok' : 'fail');
+			announceStation();
+		} else if (message.kind === 'rig-state') {
+			rig = message.state;
+			if (message.state.rejection) {
+				lastError = {
+					code: 2002,
+					message: '设置被部分拒绝',
+					recoverable: true,
+					detail: message.state.rejection
+				};
+			}
+		} else if (message.kind === 'spectrum') {
+			spectrum = message.spectrum;
+		} else if (message.kind === 'mix-info') {
+			contributors = message.info.contributors;
+			if (contributors.length === 0) meter = meter;
+		} else if (message.kind === 'meter') {
+			meter = message.meter;
 		} else if (message.kind === 'error') {
 			lastError = message.error;
 		}
 	}
 
-	function handleRtt(sample: RttSample) {
-		samples = [...samples, sample].slice(-120);
+	function handleLog(entry: LogEntry) {
+		entries = [entry, ...entries].slice(0, 60);
+	}
+
+	function announceStation() {
+		const here = QTHS[qthIndex] ?? QTHS[0]!;
+		client?.defineStation(authResult?.callsign ?? 'Q0XXX', here.lat, here.lon, 'dipole');
+		client?.joinBand(band.id);
 	}
 
 	function connect() {
 		entries = [];
-		samples = [];
-		welcome = null;
-		authResult = null;
-		lastError = null;
-		resetSteps();
+		spectrum = null;
+		contributors = [];
+		rig = null;
+		meter = null;
+		if (qthIndex < 0) qthIndex = 0;
+		if (qthIndex >= QTHS.length) qthIndex = 0;
 
 		client?.disconnect();
+		radioAudio = new RadioAudio();
+		radioAudio.setVolume(volume);
+		radioAudio.onFrame = (samples) => {
+			if (transmitting) client?.sendAudio(samples);
+		};
+		radioAudio.onError = (message) => {
+			lastError = { code: 4200, message, recoverable: true };
+		};
+
 		client = new VarpClient(
 			{
 				onState: handleState,
 				onMessage: handleMessage,
 				onLog: handleLog,
-				onRtt: handleRtt
+				onRtt: () => {},
+				onAudio: (samples) => radioAudio?.play(samples),
+				onSpectrum: (value) => {
+					spectrum = value;
+				},
+				onMixInfo: (info) => {
+					contributors = info.contributors;
+				},
+				onMeter: (value) => {
+					meter = value;
+				},
+				onRigState: (state) => {
+					rig = state;
+				}
 			},
 			{
-				capabilities: clientCaps,
-				profile,
+				capabilities: CLIENT_CAPS,
+				profile: 1,
 				locale: typeof navigator === 'undefined' ? 'zh-CN' : navigator.language,
 				clientName: 'varadio-web',
-				clientVersion: '0.1.0'
+				clientVersion: '0.2.0'
 			}
 		);
 		client.connect(url);
 	}
 
+	async function beginAudio() {
+		if (!radioAudio || audioReady) return;
+		await radioAudio.start();
+		await radioAudio.startCapture();
+		audioReady = radioAudio.capturing;
+	}
+
+	/** Start audio on the first user gesture; browsers require one. */
+	function ensureAudio() {
+		if (!audioReady && radioAudio && connState === 'ready') void beginAudio();
+	}
+
 	function disconnect() {
+		transmitting = false;
 		client?.disconnect();
 		client = null;
-		setStep('result', 'idle');
+		void radioAudio?.stop();
+		radioAudio = null;
+		audioReady = false;
 	}
 
-	function toggleCap(name: string, on: boolean) {
-		const cap = CAPABILITIES.find((c) => c.name === name);
-		if (!cap) return;
-		clientCaps = on ? clientCaps | cap.bit : clientCaps & ~cap.bit;
-		if (client) client.config.capabilities = clientCaps;
-	}
-
-	function mark(state: StepState): string {
-		switch (state) {
-			case 'ok':
-				return '✓';
-			case 'fail':
-				return '✕';
-			case 'active':
-				return '◐';
-			default:
-				return '○';
+	function pushRig(set: RigSet) {
+		client?.setRig(set);
+		// Optimistic: the server's periodic RIG_STATE will correct us.
+		if (rig) {
+			rig = {
+				...rig,
+				settings: {
+					...rig.settings,
+					...set
+				}
+			};
 		}
 	}
 
-	function fmtSimClock(us: number, offsetS: number): string {
-		const d = new Date(us / 1000 + offsetS * 1000);
-		const hh = String(d.getUTCHours()).padStart(2, '0');
-		const mm = String(d.getUTCMinutes()).padStart(2, '0');
-		const ss = String(d.getUTCSeconds()).padStart(2, '0');
-		const mmm = String(d.getUTCMilliseconds()).padStart(3, '0');
-		return `${hh}:${mm}:${ss}.${mmm} UTC`;
+	function tune(hz: number) {
+		const clamped = Math.max(1_800_000, Math.min(1_300_000_000, Math.round(hz)));
+		pushRig({ rxFreqHz: clamped, txFreqHz: clamped });
 	}
 
-	function fmtMs(value: number | null | undefined): string {
-		return value === null || value === undefined ? '—' : value.toFixed(1);
+	function setBand(next: Band) {
+		pushRig({ rxFreqHz: next.dial, txFreqHz: next.dial, mode: next.mode });
+		client?.joinBand(next.id);
 	}
 
-	const isBusy = $derived(connState === 'connecting' || connState === 'handshaking');
-	const isLive = $derived(connState === 'ready');
+	function setMode(next: number) {
+		pushRig({ mode: next });
+	}
+
+	function setBandwidth(next: number) {
+		pushRig({ filterBwHz: next });
+	}
+
+	function setPower(next: number) {
+		pushRig({ powerW: next });
+	}
+
+	function pttDown() {
+		if (connState !== 'ready' || transmitting) return;
+		transmitting = true;
+		radioAudio?.setTransmitting(true);
+		client?.ptt(true);
+	}
+
+	function pttUp() {
+		if (!transmitting) return;
+		transmitting = false;
+		radioAudio?.setTransmitting(false);
+		client?.ptt(false);
+	}
+
+	function onKeyDown(event: KeyboardEvent) {
+		if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
+			return;
+		if (event.code === 'Space') {
+			event.preventDefault();
+			if (!event.repeat) pttDown();
+			return;
+		}
+		const step = event.shiftKey ? 10_000 : event.altKey ? 10 : 100;
+		if (event.code === 'ArrowLeft') {
+			event.preventDefault();
+			tune(freq - step);
+		} else if (event.code === 'ArrowRight') {
+			event.preventDefault();
+			tune(freq + step);
+		}
+	}
+
+	function onKeyUp(event: KeyboardEvent) {
+		if (event.code === 'Space') {
+			event.preventDefault();
+			pttUp();
+		}
+	}
+
+	function formatHz(hz: number): string {
+		const mhz = Math.floor(hz / 1_000_000);
+		const khz = Math.floor((hz % 1_000_000) / 1000);
+		const rest = hz % 1000;
+		return `${mhz}.${String(khz).padStart(3, '0')}.${String(rest).padStart(3, '0')}`;
+	}
 
 	onMount(() => {
+		// A different QTH per tab, so two browser windows are not co-located and
+		// the path loss is a real number rather than zero.
+		qthIndex = Math.floor(Math.random() * QTHS.length);
+		// Connect immediately: receiving needs no permission, so the band is
+		// audible as soon as the operator touches the page.
 		connect();
 		return () => {
 			client?.disconnect('page-unload');
+			void radioAudio?.stop();
 		};
 	});
 </script>
+
+<svelte:window onkeydown={onKeyDown} onkeyup={onKeyUp} onpointerdown={ensureAudio} />
 
 <header class="top">
 	<div class="brand">
 		<span class="badge">V</span>
 		<div>
 			<h1>VARadio</h1>
-			<p>虚拟无线电空间 · 协议骨架 M0</p>
+			<p>虚拟无线电空间 · M1</p>
 		</div>
+	</div>
+
+	<div class="dial">
+		<span class="freq">{formatHz(freq)}</span>
+		<span class="unit">MHz</span>
+		<span class="mode">{modeName(mode)}</span>
+		<span class="bw">{bandwidth} Hz</span>
+	</div>
+
+	<div class="smeter" title={rig ? `${rig.sMeterDbm} dBm` : ''}>
+		<span class="label">S</span>
+		<span class="value">{sMeter}</span>
+		<span class="bars"><span class="fill" style="width: {sBars * 100}%"></span></span>
 	</div>
 
 	<div
 		class="status"
 		class:ok={connState === 'ready'}
-		class:busy={isBusy}
 		class:bad={connState === 'failed'}
+		class:tx={transmitting}
 	>
 		<span class="dot"></span>
-		<strong>{stateLabel[connState]}</strong>
-		<span class="detail">{statusDetail}</span>
+		<strong>{transmitting ? '发射中' : stateLabel[connState]}</strong>
+		<span class="detail">{transmitting ? authResult?.callsign ?? '' : statusDetail}</span>
 	</div>
 </header>
 
 <main class="layout">
-	<div class="col">
-		<Panel title="连接" hint="VARP over WSS">
-			<label class="field">
-				<span>服务端点</span>
-				<input bind:value={url} spellcheck="false" autocomplete="off" />
-			</label>
+	<section class="stage">
+		<Scope {spectrum} freqHz={freq} bandwidthHz={bandwidth} ontune={tune} />
 
-			<label class="field">
-				<span>渲染档 <em>profile</em></span>
-				<select value={profile} onchange={(e) => (profile = Number(e.currentTarget.value))}>
-					<option value={0}>THIN · 服务器解调 + Opus</option>
-					<option value={1}>STANDARD · 服务器解调 + PCM16</option>
-					<option value={2}>IQ · 复数基带，客户端解调</option>
-				</select>
-			</label>
-
-			<div class="actions">
-				<button class="primary" onclick={connect} disabled={isBusy}>连接</button>
-				<button onclick={disconnect} disabled={!isBusy && !isLive}>断开</button>
-				<button onclick={() => client?.ping()} disabled={!isLive}>PING</button>
-			</div>
-
-			{#if lastError}
-				<div class="alert" class:recoverable={lastError.recoverable}>
-					<strong>{lastError.code}</strong>
-					{lastError.message}
-					{#if lastError.detail}<span>{lastError.detail}</span>{/if}
-				</div>
-			{/if}
-		</Panel>
-
-		<Panel title="握手" hint="HELLO → WELCOME → AUTH → AUTH_RESULT">
-			<ol class="steps">
-				{#each steps as step (step.id)}
-					<li class={step.state}>
-						<span class="mark">{mark(step.state)}</span>
-						<div>
-							<strong>{step.label}</strong>
-							<span>{step.detail}</span>
-						</div>
-					</li>
+		<div class="passband">
+			<span class="caption">通带内</span>
+			{#if contributors.length === 0}
+				<span class="quiet">只有噪声</span>
+			{:else}
+				{#each contributors as contributor (contributor.stationId)}
+					<span class="chip" class:muted={contributor.snrDbX10 < 60}>
+						<b>{contributor.callsign}</b>
+						{modeName(contributor.mode)}
+						<span class="offset">{contributor.offsetHz >= 0 ? '+' : ''}{contributor.offsetHz} Hz</span>
+						<span class="level">{contributor.levelDbm} dBm</span>
+					</span>
 				{/each}
-			</ol>
-		</Panel>
-
-		<Panel title="能力协商" hint={describeCaps(negotiated)}>
-			<CapabilityGrid caps={clientCaps} {serverCaps} {negotiated} ontoggle={toggleCap} />
-			{#if welcome}
-				<p class="note">
-					客户端声明 {describeCaps(clientCaps)}；服务端声明 {describeCaps(serverCaps)}； 协商结果
-					{negotiated === 0n ? '（空）' : describeCaps(negotiated)}。
-				</p>
-				{#if negotiated === 0n}
-					<p class="note warn">
-						协商为空是<b>预期</b>的：M0 服务端只实现了会话平面，尚未声明音频与频谱能力，M1
-						起会逐个点亮。
-					</p>
-				{/if}
-			{:else}
-				<p class="note">改动会在下一次连接时生效。</p>
 			{/if}
-		</Panel>
-	</div>
+		</div>
 
-	<div class="col">
-		<Panel title="会话" hint="WELCOME">
-			{#if welcome}
-				<dl class="kv">
-					<div><dt>服务端</dt><dd class="mono">{welcome.serverId}</dd></div>
-					<div><dt>版本</dt><dd class="mono">{welcome.serverVersion}</dd></div>
-					<div><dt>协议</dt><dd class="mono">{PROTO_ID}</dd></div>
-					<div><dt>会话 ID</dt><dd class="mono">#{welcome.sessionId}</dd></div>
-					<div class="wide">
-						<dt>仿真时钟</dt>
-						<dd class="mono">{fmtSimClock(welcome.simEpochUs, welcome.simOffsetS)}</dd>
-					</div>
-					<div><dt>时间偏移</dt><dd class="mono">{welcome.simOffsetS} s</dd></div>
-					<div>
-						<dt>限制</dt>
-						<dd class="mono">
-							{welcome.limits.maxBandsPerSession} 频段 / {welcome.limits.maxTxPowerW} W
-						</dd>
-					</div>
-				</dl>
-				{#if authResult}
-					<div class="callsign">
-						<span class="label">呼号</span>
-						<span class="value">{authResult.callsign}</span>
-						<span class="policy">{authResult.callsignPolicy}</span>
-					</div>
-					<p class="note">
-						身份 <code>{authResult.userId}</code>{#if authResult.detail} · {authResult.detail}{/if}
-					</p>
-				{/if}
-			{:else}
-				<p class="placeholder">
-					尚未收到 WELCOME。连接成功后，服务器身份、仿真时钟与限制会出现在这里。
-				</p>
-			{/if}
-		</Panel>
-
-		<Panel title="时钟与往返" hint="PING / PONG 每 2 s">
-			<div class="rtt">
-				<span class="big">{rtt ? fmtMs(rtt.last) : '—'}</span>
-				<span class="unit">ms</span>
-			</div>
-			<svg class="spark" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true">
-				{#if spark}
-					<polyline points={spark} fill="none" stroke="var(--accent)" stroke-width="1.2" />
-				{:else}
-					<line x1="0" y1="34" x2="200" y2="34" stroke="var(--line-bright)" stroke-width="1" />
-				{/if}
-			</svg>
-			<dl class="stats">
-				<div><dt>最小</dt><dd>{rtt ? fmtMs(rtt.min) : '—'}</dd></div>
-				<div><dt>平均</dt><dd>{rtt ? fmtMs(rtt.avg) : '—'}</dd></div>
-				<div><dt>最大</dt><dd>{rtt ? fmtMs(rtt.max) : '—'}</dd></div>
-				<div><dt>抖动</dt><dd>{rtt ? fmtMs(rtt.jitter) : '—'}</dd></div>
-				<div><dt>时钟偏移</dt><dd>{rtt ? fmtMs(rtt.offset) : '—'}</dd></div>
-				<div><dt>样本</dt><dd>{rtt ? rtt.count : 0}</dd></div>
-			</dl>
-		</Panel>
-
-		<Panel title="帧日志" hint={entries.length ? `${entries.length} 帧` : '空'}>
+		<details class="log">
+			<summary>协议日志 · {entries.length} 帧</summary>
 			<FrameLog {entries} />
-		</Panel>
-	</div>
+		</details>
+	</section>
+
+	<section class="console">
+		<div class="panel">
+			<div class="row bands">
+				{#each BANDS as b (b.id)}
+					<button class="chip-btn" class:active={b.id === band.id} onclick={() => setBand(b)}>
+						{b.label}
+					</button>
+				{/each}
+			</div>
+
+			<div class="row">
+				<span class="caption">模式</span>
+				<div class="segmented">
+					<button class:active={mode === MODE.LSB} onclick={() => setMode(MODE.LSB)}>LSB</button>
+					<button class:active={mode === MODE.USB} onclick={() => setMode(MODE.USB)}>USB</button>
+					<button class="disabled" disabled title="M3">CW</button>
+					<button class="disabled" disabled title="M3">FM</button>
+				</div>
+			</div>
+
+			<div class="row">
+				<span class="caption">带宽</span>
+				<div class="segmented">
+					{#each [1800, 2400, 3000] as bw (bw)}
+						<button class:active={bandwidth === bw} onclick={() => setBandwidth(bw)}>
+							{bw / 1000}k
+						</button>
+					{/each}
+				</div>
+			</div>
+
+			<div class="row">
+				<span class="caption">功率</span>
+				<input
+					class="slider"
+					type="range"
+					min="5"
+					max="100"
+					step="5"
+					value={power}
+					oninput={(e) => setPower(Number(e.currentTarget.value))}
+				/>
+				<span class="mono value">{power} W</span>
+			</div>
+
+			<div class="row">
+				<span class="caption">QTH</span>
+				<select
+					value={qthIndex}
+					onchange={(e) => {
+						qthIndex = Number(e.currentTarget.value);
+						announceStation();
+					}}
+				>
+					{#each QTHS as here, index (here.name)}
+						<option value={index}>{here.name}</option>
+					{/each}
+				</select>
+				<span class="mono value">{authResult?.callsign ?? '—'}</span>
+			</div>
+
+			<button
+				class="ptt"
+				class:live={transmitting}
+				onpointerdown={(e) => {
+					e.preventDefault();
+					pttDown();
+				}}
+				onpointerup={pttUp}
+				onpointerleave={pttUp}
+				disabled={connState !== 'ready'}
+			>
+				{transmitting ? '发射中' : '按住发射'}
+				<small>空格</small>
+			</button>
+
+			<div class="meters">
+				<div class="meter">
+					<span class="caption">Po</span>
+					<span class="mono">{meter ? (meter.pepWX10 / 10).toFixed(0) : '0'} W</span>
+				</div>
+				<div class="meter">
+					<span class="caption">SWR</span>
+					<span class="mono">{meter ? (meter.swrX100 / 100).toFixed(2) : '—'}</span>
+				</div>
+				<div class="meter">
+					<span class="caption">ALC</span>
+					<span class="mono">{meter ? `${meter.alcPct}%` : '—'}</span>
+				</div>
+			</div>
+
+			<div class="row">
+				<span class="caption">音量</span>
+				<input
+					class="slider"
+					type="range"
+					min="0"
+					max="100"
+					value={volume * 100}
+					oninput={(e) => {
+						volume = Number(e.currentTarget.value) / 100;
+						radioAudio?.setVolume(volume);
+					}}
+				/>
+				<span class="mono value">{Math.round(volume * 100)}%</span>
+			</div>
+		</div>
+
+		<div class="panel small">
+			<div class="row">
+				<span class="caption">端点</span>
+				<input bind:value={url} spellcheck="false" autocomplete="off" />
+			</div>
+			<div class="actions">
+				<button class="primary" onclick={connect} disabled={connState === 'connecting'}>
+					连接
+				</button>
+				<button onclick={disconnect} disabled={connState === 'idle'}>断开</button>
+			</div>
+			<p class="hint">
+				服务端 <code>{welcome?.serverId ?? '—'}</code> · 采样 {welcome ? '16 kHz' : '—'} ·
+				麦克风 {audioReady ? '已就绪' : '未开启'}
+			</p>
+			{#if lastError}
+				<p class="error"><b>{lastError.code}</b> {lastError.message}</p>
+			{/if}
+		</div>
+	</section>
 </main>
 
 <footer>
-	<span>VARadio M0 · {PROTO_ID}</span>
-	<span>服务器权威 · 协议开放 · 开源 Apache-2.0</span>
+	<span>VARadio M1 · {PROTO_ID}</span>
+	<span>SSB · 16 kHz · {CAPABILITIES.length} 项能力已注册</span>
 </footer>
 
 <style>
+	:global(body) {
+		display: flex;
+		flex-direction: column;
+		min-height: 100vh;
+	}
+
+	.layout {
+		flex: 1;
+	}
+
 	.top {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 24px;
+		gap: 22px;
 		flex-wrap: wrap;
-		padding: 18px 28px;
+		padding: 14px 24px;
 		border-bottom: 1px solid var(--line);
-		background: rgba(10, 12, 16, 0.72);
-		backdrop-filter: blur(8px);
+		background: rgba(8, 10, 14, 0.85);
+		backdrop-filter: blur(10px);
 		position: sticky;
 		top: 0;
 		z-index: 10;
@@ -423,56 +551,119 @@
 	.brand {
 		display: flex;
 		align-items: center;
-		gap: 13px;
+		gap: 12px;
 	}
 
 	.badge {
-		width: 34px;
-		height: 34px;
+		width: 32px;
+		height: 32px;
 		display: grid;
 		place-items: center;
-		border-radius: 9px;
+		border-radius: 8px;
 		font-weight: 700;
-		font-size: 16px;
 		color: #1a1206;
 		background: linear-gradient(160deg, var(--accent), #c47c07);
-		box-shadow: 0 0 22px rgba(255, 176, 32, 0.22);
 	}
 
 	h1 {
-		font-size: 17px;
+		font-size: 16px;
 		letter-spacing: 0.06em;
 	}
 
 	.brand p {
-		margin: 1px 0 0;
-		font-size: 11.5px;
+		margin: 0;
+		font-size: 11px;
 		color: var(--text-faint);
-		letter-spacing: 0.04em;
+	}
+
+	.dial {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		margin-left: 8px;
+	}
+
+	.freq {
+		font-family: var(--mono);
+		font-size: 30px;
+		letter-spacing: 0.03em;
+		color: var(--accent);
+		text-shadow: 0 0 22px rgba(255, 176, 32, 0.28);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.unit,
+	.bw {
+		font-family: var(--mono);
+		font-size: 11px;
+		color: var(--text-faint);
+	}
+
+	.mode {
+		font-family: var(--mono);
+		font-size: 13px;
+		color: var(--text);
+		border: 1px solid var(--line-bright);
+		border-radius: 5px;
+		padding: 1px 7px;
+	}
+
+	.smeter {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-left: auto;
+	}
+
+	.smeter .label {
+		font-family: var(--mono);
+		font-size: 11px;
+		color: var(--text-faint);
+	}
+
+	.smeter .value {
+		font-family: var(--mono);
+		font-size: 16px;
+		color: var(--text);
+		min-width: 62px;
+	}
+
+	.bars {
+		width: 90px;
+		height: 8px;
+		border-radius: 4px;
+		background: #14181f;
+		border: 1px solid var(--line);
+		overflow: hidden;
+	}
+
+	.bars .fill {
+		display: block;
+		height: 100%;
+		background: linear-gradient(90deg, #35d07f, #ffb020 70%, #ff5a5a);
+		transition: width 90ms linear;
 	}
 
 	.status {
 		display: flex;
 		align-items: center;
-		gap: 9px;
-		font-size: 12.5px;
+		gap: 8px;
+		font-size: 12px;
 		color: var(--text-dim);
-		padding: 6px 14px 6px 11px;
+		padding: 5px 13px 5px 10px;
 		border: 1px solid var(--line);
 		border-radius: 999px;
-		background: var(--panel);
-		max-width: min(560px, 60vw);
+		max-width: 340px;
 	}
 
 	.status strong {
 		color: var(--text);
-		font-weight: 600;
 		white-space: nowrap;
 	}
 
 	.status .detail {
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: 10.5px;
 		color: var(--text-faint);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -484,7 +675,6 @@
 		height: 8px;
 		border-radius: 50%;
 		background: var(--text-faint);
-		flex: none;
 	}
 
 	.status.ok .dot {
@@ -492,339 +682,329 @@
 		box-shadow: 0 0 10px var(--ok);
 	}
 
-	.status.busy .dot {
-		background: var(--accent);
-		box-shadow: 0 0 10px var(--accent);
-		animation: pulse 1.1s ease-in-out infinite;
-	}
-
 	.status.bad .dot {
 		background: var(--bad);
-		box-shadow: 0 0 10px var(--bad);
 	}
 
-	@keyframes pulse {
+	.status.tx {
+		border-color: var(--bad);
+		background: rgba(255, 90, 90, 0.08);
+	}
+
+	.status.tx .dot {
+		background: var(--bad);
+		box-shadow: 0 0 12px var(--bad);
+		animation: blink 0.9s ease-in-out infinite;
+	}
+
+	@keyframes blink {
 		50% {
-			opacity: 0.35;
+			opacity: 0.3;
 		}
 	}
 
 	.layout {
 		display: grid;
-		grid-template-columns: minmax(340px, 1fr) minmax(340px, 1.25fr);
+		grid-template-columns: minmax(420px, 1fr) 380px;
 		gap: 16px;
-		padding: 20px 28px 28px;
+		padding: 18px 24px 24px;
 		max-width: 1500px;
 		margin: 0 auto;
 		align-items: start;
 	}
 
-	.col {
+	.stage,
+	.console {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: 14px;
 		min-width: 0;
 	}
 
-	.field {
-		display: block;
-		margin-bottom: 12px;
+	.passband {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+		padding: 10px 12px;
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		min-height: 42px;
 	}
 
-	.field > span {
-		display: block;
-		font-size: 10.5px;
-		letter-spacing: 0.1em;
+	.caption {
+		font-size: 10px;
+		letter-spacing: 0.11em;
 		text-transform: uppercase;
 		color: var(--text-faint);
-		margin-bottom: 5px;
+		flex: none;
 	}
 
-	.field em {
+	.quiet {
+		font-size: 12px;
+		color: var(--text-faint);
+	}
+
+	.chip {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 7px;
 		font-family: var(--mono);
-		font-style: normal;
-		text-transform: none;
-		letter-spacing: 0;
-		opacity: 0.7;
+		font-size: 11.5px;
+		padding: 3px 9px;
+		border-radius: 5px;
+		border: 1px solid var(--line-bright);
+		color: var(--text-dim);
+	}
+
+	.chip b {
+		color: var(--accent);
+	}
+
+	.chip.muted {
+		opacity: 0.6;
+	}
+
+	.chip .level {
+		color: var(--text);
+	}
+
+	.panel {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 14px;
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-radius: 10px;
+	}
+
+	.panel.small {
+		gap: 8px;
+		padding: 12px 14px;
+	}
+
+	.row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.row input:not(.slider) {
+		flex: 1;
+	}
+
+	.bands {
+		flex-wrap: wrap;
+		gap: 5px;
+	}
+
+	.chip-btn {
+		padding: 4px 9px;
+		font-family: var(--mono);
+		font-size: 11.5px;
+		border-radius: 5px;
+		background: #10141a;
+		border: 1px solid var(--line);
+		color: var(--text-dim);
+	}
+
+	.chip-btn.active {
+		border-color: var(--accent-dim);
+		color: var(--accent);
+		background: rgba(255, 176, 32, 0.08);
+	}
+
+	.segmented {
+		display: flex;
+		gap: 4px;
+		flex: 1;
+	}
+
+	.segmented button {
+		flex: 1;
+		padding: 5px 0;
+		font-family: var(--mono);
+		font-size: 12px;
+		border-radius: 5px;
+		background: #10141a;
+		border: 1px solid var(--line);
+		color: var(--text-dim);
+	}
+
+	.segmented button.active {
+		border-color: var(--accent-dim);
+		color: var(--accent);
+		background: rgba(255, 176, 32, 0.08);
+	}
+
+	.segmented button.disabled {
+		opacity: 0.35;
+		cursor: not-allowed;
+	}
+
+	.slider {
+		flex: 1;
+		accent-color: var(--accent);
+		background: transparent;
+		border: none;
+		padding: 0;
+		width: auto;
+	}
+
+	.value {
+		font-size: 12px;
+		color: var(--text);
+		min-width: 56px;
+		text-align: right;
+	}
+
+	.ptt {
+		margin-top: 4px;
+		padding: 16px;
+		font-size: 15px;
+		font-weight: 600;
+		letter-spacing: 0.08em;
+		border-radius: 9px;
+		border: 1px solid var(--bad-dim);
+		background: linear-gradient(180deg, #241014, #170a0d);
+		color: #ff8b8b;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 10px;
+		touch-action: none;
+		user-select: none;
+	}
+
+	.ptt small {
+		font-family: var(--mono);
+		font-size: 10px;
+		font-weight: 400;
+		color: var(--text-faint);
+		border: 1px solid var(--line-bright);
+		border-radius: 4px;
+		padding: 1px 5px;
+	}
+
+	.ptt:hover:not(:disabled) {
+		border-color: var(--bad);
+	}
+
+	.ptt.live {
+		background: linear-gradient(180deg, #ff5a5a, #b32222);
+		color: #1a0505;
+		box-shadow: 0 0 26px rgba(255, 90, 90, 0.35);
+	}
+
+	.ptt:disabled {
+		opacity: 0.4;
+		cursor: not-allowed;
+	}
+
+	.meters {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 8px;
+		padding-top: 4px;
+		border-top: 1px solid var(--line);
+	}
+
+	.meter {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.meter .mono {
+		font-size: 14px;
+		color: var(--text);
 	}
 
 	.actions {
 		display: flex;
 		gap: 8px;
-		margin-top: 4px;
 	}
 
 	.actions button {
 		flex: 1;
 	}
 
-	.alert {
-		margin-top: 12px;
-		padding: 9px 11px;
-		border-radius: 7px;
-		border: 1px solid var(--bad-dim);
-		background: rgba(255, 90, 90, 0.07);
-		font-size: 12px;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.alert strong {
-		font-family: var(--mono);
-		color: var(--bad);
-		font-size: 11px;
-	}
-
-	.alert span {
-		color: var(--text-faint);
-		font-family: var(--mono);
-		font-size: 11px;
-	}
-
-	.alert.recoverable {
-		border-color: var(--accent-dim);
-		background: rgba(255, 176, 32, 0.06);
-	}
-
-	.alert.recoverable strong {
-		color: var(--accent);
-	}
-
-	.steps {
-		list-style: none;
+	.hint {
 		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.steps li {
-		display: flex;
-		gap: 11px;
-		align-items: flex-start;
-		padding: 7px 8px;
-		border-radius: 7px;
-		transition: background 140ms ease;
-	}
-
-	.steps li + li {
-		border-top: 1px solid rgba(255, 255, 255, 0.028);
-	}
-
-	.steps li.active {
-		background: rgba(255, 176, 32, 0.05);
-	}
-
-	.mark {
-		font-family: var(--mono);
-		font-size: 13px;
-		width: 16px;
-		text-align: center;
-		color: var(--text-faint);
-		flex: none;
-		line-height: 1.4;
-	}
-
-	.steps li.ok .mark {
-		color: var(--ok);
-	}
-
-	.steps li.active .mark {
-		color: var(--accent);
-	}
-
-	.steps li.fail .mark {
-		color: var(--bad);
-	}
-
-	.steps strong {
-		display: block;
-		font-size: 12.5px;
-		font-weight: 600;
-		font-family: var(--mono);
-		color: var(--text-dim);
-	}
-
-	.steps li.ok strong,
-	.steps li.active strong {
-		color: var(--text);
-	}
-
-	.steps div span {
 		font-size: 11px;
-		color: var(--text-faint);
-	}
-
-	.note {
-		margin: 10px 0 0;
-		font-size: 11.5px;
 		color: var(--text-faint);
 		line-height: 1.6;
 	}
 
-	.note.warn {
-		color: #c79a4a;
-		padding: 8px 10px;
-		border-left: 2px solid var(--accent-dim);
-		background: rgba(255, 176, 32, 0.04);
-		border-radius: 0 6px 6px 0;
+	.hint code {
+		font-family: var(--mono);
+		color: var(--text-dim);
 	}
 
-	.note b {
-		color: var(--accent);
-	}
-
-	.kv {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 10px 18px;
+	.error {
 		margin: 0;
-	}
-
-	.kv > div {
-		min-width: 0;
-	}
-
-	.kv .wide {
-		grid-column: 1 / -1;
-	}
-
-	.kv dt {
-		font-size: 10px;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: var(--text-faint);
-	}
-
-	.kv dd {
-		margin: 2px 0 0;
-		font-size: 12.5px;
-		color: var(--text);
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.callsign {
-		display: flex;
-		align-items: baseline;
-		gap: 10px;
-		margin-top: 16px;
-		padding-top: 14px;
-		border-top: 1px solid var(--line);
-	}
-
-	.callsign .label {
-		font-size: 10px;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: var(--text-faint);
-	}
-
-	.callsign .value {
+		font-size: 11.5px;
+		color: #ff8b8b;
 		font-family: var(--mono);
-		font-size: 24px;
-		letter-spacing: 0.06em;
-		color: var(--accent);
-		text-shadow: 0 0 18px rgba(255, 176, 32, 0.25);
 	}
 
-	.callsign .policy {
-		font-family: var(--mono);
-		font-size: 10.5px;
-		color: var(--text-faint);
-		border: 1px solid var(--line-bright);
-		border-radius: 4px;
-		padding: 1px 6px;
+	.error b {
+		color: var(--bad);
 	}
 
-	.placeholder {
-		margin: 0;
-		font-size: 12px;
-		color: var(--text-faint);
-		line-height: 1.7;
-	}
-
-	.rtt {
-		display: flex;
-		align-items: baseline;
-		gap: 7px;
-	}
-
-	.big {
-		font-family: var(--mono);
-		font-size: 34px;
-		font-variant-numeric: tabular-nums;
-		color: var(--text);
-		line-height: 1.1;
-	}
-
-	.unit {
-		font-family: var(--mono);
-		font-size: 12px;
-		color: var(--text-faint);
-	}
-
-	.spark {
-		width: 100%;
-		height: 44px;
-		margin: 6px 0 12px;
-		display: block;
-		background: linear-gradient(180deg, rgba(255, 176, 32, 0.05), transparent);
-		border-radius: 5px;
-		border: 1px solid var(--line);
-	}
-
-	.stats {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 10px;
-		margin: 0;
-	}
-
-	.stats dt {
-		font-size: 10px;
+	.log summary {
+		cursor: pointer;
+		font-size: 11px;
 		letter-spacing: 0.09em;
 		text-transform: uppercase;
 		color: var(--text-faint);
+		padding: 8px 12px;
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		list-style: none;
 	}
 
-	.stats dd {
-		margin: 1px 0 0;
-		font-family: var(--mono);
-		font-size: 14px;
-		color: var(--text);
+	.log[open] summary {
+		border-bottom-left-radius: 0;
+		border-bottom-right-radius: 0;
+	}
+
+	.log :global(.wrap) {
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-top: none;
+		border-bottom-left-radius: 8px;
+		border-bottom-right-radius: 8px;
+		padding: 8px 12px;
 	}
 
 	footer {
 		display: flex;
 		justify-content: space-between;
-		gap: 16px;
+		gap: 14px;
 		flex-wrap: wrap;
-		padding: 16px 28px 26px;
+		padding: 14px 24px 22px;
 		border-top: 1px solid var(--line);
 		font-family: var(--mono);
 		font-size: 11px;
 		color: var(--text-faint);
 	}
 
-	@media (max-width: 1040px) {
+	@media (max-width: 1100px) {
 		.layout {
 			grid-template-columns: 1fr;
-			padding: 16px;
+			padding: 14px;
 		}
 
 		.top {
-			padding: 14px 16px;
+			padding: 12px 14px;
 		}
 
-		.status {
-			max-width: 100%;
-		}
-
-		footer {
-			padding: 14px 16px 22px;
+		.freq {
+			font-size: 22px;
 		}
 	}
 </style>

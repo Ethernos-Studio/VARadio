@@ -91,6 +91,17 @@ impl MapWriter {
         self.entries.push((key, Value::Array(arr)));
     }
 
+    /// Byte-string field (audio payloads).
+    pub fn put_bytes(&mut self, key: i64, value: &[u8]) {
+        self.entries.push((key, Value::Bytes(value.to_vec())));
+    }
+
+    /// Array-of-signed-integer field (notch frequencies, for example).
+    pub fn put_i64_array(&mut self, key: i64, values: &[i64]) {
+        let arr = values.iter().map(|v| Value::Integer((*v).into())).collect();
+        self.entries.push((key, Value::Array(arr)));
+    }
+
     /// A pre-built nested value (used for `WELCOME.limits`).
     pub fn put_value(&mut self, key: i64, value: Value) {
         self.entries.push((key, value));
@@ -238,6 +249,50 @@ impl MapReader {
                 for item in items {
                     match item {
                         Value::Text(s) => out.push(s.clone()),
+                        _ => return Err(VarpError::WrongType { field, key }),
+                    }
+                }
+                Ok(Some(out))
+            }
+            Some(_) => Err(VarpError::WrongType { field, key }),
+        }
+    }
+
+    /// Optional array of raw values (arrays of maps).
+    pub fn opt_values(&self, key: i64, field: &'static str) -> Result<Option<Vec<Value>>> {
+        match self.lookup(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) => Ok(Some(items.clone())),
+            Some(_) => Err(VarpError::WrongType { field, key }),
+        }
+    }
+
+    /// Optional byte string.
+    pub fn opt_bytes(&self, key: i64, field: &'static str) -> Result<Option<Vec<u8>>> {
+        match self.lookup(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Bytes(b)) => Ok(Some(b.clone())),
+            Some(_) => Err(VarpError::WrongType { field, key }),
+        }
+    }
+
+    /// Required byte string.
+    pub fn req_bytes(&self, key: i64, field: &'static str) -> Result<Vec<u8>> {
+        self.opt_bytes(key, field)?
+            .ok_or(VarpError::MissingField { field, key })
+    }
+
+    /// Optional array of signed integers.
+    pub fn opt_i64_array(&self, key: i64, field: &'static str) -> Result<Option<Vec<i64>>> {
+        match self.lookup(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        Value::Integer(i) => out.push(
+                            i64::try_from(*i).map_err(|_| VarpError::WrongType { field, key })?,
+                        ),
                         _ => return Err(VarpError::WrongType { field, key }),
                     }
                 }

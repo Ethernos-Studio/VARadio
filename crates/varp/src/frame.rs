@@ -223,7 +223,15 @@ impl MsgType {
 
     /// Whether this build has a structured codec for the type.
     pub const fn is_implemented(self) -> bool {
-        matches!(self.0, 0x0101..=0x0108)
+        matches!(
+            self.0,
+            0x0101..=0x0108      // session
+                | 0x0201..=0x0204 // station, rig, ptt
+                | 0x0206 | 0x0207 // band join/leave
+                | 0x0301 | 0x0302 // rx/tx audio
+                | 0x0304 | 0x0305 // mix info, tx meter
+                | 0x0401          // spectrum
+        )
     }
 }
 

@@ -49,6 +49,12 @@ const browser = spawn(
 		'--no-default-browser-check',
 		'--disable-extensions',
 		'--disable-features=Translate,MediaRouter',
+		// A synthetic microphone, so a page that asks for one does not fail with
+		// NOT_FOUND in a headless profile. It also auto-accepts the permission
+		// prompt, which no one can answer in a screenshot run.
+		'--use-fake-device-for-media-stream',
+		'--use-fake-ui-for-media-stream',
+		'--autoplay-policy=no-user-gesture-required',
 		`--remote-debugging-port=${port}`,
 		`--user-data-dir=${profile}`,
 		`--window-size=${native_width},${native_height}`,
