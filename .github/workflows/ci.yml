@@ -20,8 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned on purpose. An unpinned `stable` means the formatting and lint
+      # gates move under us between runs: a newer clippy started warning about
+      # an unused workspace dependency, and a newer rustfmt would have
+      # reformatted files that were clean the day before. This number must match
+      # the toolchain the project is developed against.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.99.1"
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2

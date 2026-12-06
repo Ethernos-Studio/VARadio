@@ -8,6 +8,7 @@ pub mod http;
 pub mod live;
 pub mod session;
 pub mod state;
+pub mod tls;
 
 pub use state::AppState;
 

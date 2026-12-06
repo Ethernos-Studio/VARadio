@@ -775,6 +775,7 @@ mod tests {
                         level_dbm: -74,
                         snr_db_x10: 180,
                         mode: Mode::Lsb,
+                        distance_km: 1766,
                     },
                     Contributor {
                         station_id: 9,
@@ -783,6 +784,7 @@ mod tests {
                         level_dbm: -103,
                         snr_db_x10: 30,
                         mode: Mode::Usb,
+                        distance_km: 900,
                     },
                 ],
             }),

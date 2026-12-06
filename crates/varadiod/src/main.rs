@@ -37,6 +37,23 @@ struct Args {
     /// `tools/decode-audio.py`, or point this at any `.s16le` you already have.
     #[arg(long, env = "VARADIO_BEACON_AUDIO")]
     beacon_audio: Option<PathBuf>,
+
+    /// Also listen for HTTPS here. A phone browser will not open a microphone
+    /// over plain HTTP, so this is what makes transmitting from a phone work.
+    #[arg(long, env = "VARADIO_TLS_BIND")]
+    tls_bind: Option<SocketAddr>,
+
+    /// PEM certificate to use instead of the generated self-signed one.
+    #[arg(long, requires = "tls_key", env = "VARADIO_TLS_CERT")]
+    tls_cert: Option<PathBuf>,
+
+    /// PEM private key matching `--tls-cert`.
+    #[arg(long, requires = "tls_cert", env = "VARADIO_TLS_KEY")]
+    tls_key: Option<PathBuf>,
+
+    /// Where the generated certificate is cached.
+    #[arg(long, default_value = "data/tls", env = "VARADIO_TLS_DIR")]
+    tls_dir: PathBuf,
 }
 
 #[tokio::main]
@@ -91,13 +108,90 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
+    let tls_server = match args.tls_bind {
+        Some(bind) => Some(spawn_tls(bind, router.clone(), &args).await?),
+        None => None,
+    };
+
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    if let Some(handle) = tls_server {
+        handle.abort();
+    }
     simulation.abort();
     tracing::info!("varadiod stopped");
     Ok(())
+}
+
+/// Start the HTTPS listener, generating a certificate if there is none.
+///
+/// This exists so a phone can transmit: `getUserMedia` needs a secure context,
+/// and `http://192.168.x.x` is not one.
+async fn spawn_tls(
+    bind: SocketAddr,
+    router: axum::Router,
+    args: &Args,
+) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+    use axum_server::tls_rustls::RustlsConfig;
+
+    let hosts = varadiod::tls::local_names();
+    let material = varadiod::tls::load_or_generate(
+        &args.tls_dir,
+        &hosts,
+        args.tls_cert.as_deref(),
+        args.tls_key.as_deref(),
+    )?;
+
+    if material.generated {
+        tracing::warn!(
+            "generated a self-signed certificate at {} for {}",
+            material
+                .cert_path
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "-".into()),
+            hosts.join(", ")
+        );
+        tracing::warn!(
+            "a phone will show a certificate warning. To remove it, install that \
+             file as a profile on the device and enable it under Settings > General \
+             > About > Certificate Trust Settings."
+        );
+    }
+
+    let config = RustlsConfig::from_pem(
+        material.cert_pem.into_bytes(),
+        material.key_pem.into_bytes(),
+    )
+    .await
+    .context("the certificate and key did not form a valid TLS configuration")?;
+
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .with_context(|| format!("failed to bind {bind} for TLS"))?;
+    let address = listener
+        .local_addr()
+        .context("failed to read the TLS address")?;
+    tracing::info!(
+        %address,
+        "https listener up — open https://{}:{}/ on a phone to enable the microphone",
+        address.ip(),
+        address.port()
+    );
+
+    let std_listener = listener
+        .into_std()
+        .context("failed to hand the TLS listener to axum-server")?;
+    let server = axum_server::from_tcp_rustls(std_listener, config)
+        .context("failed to build the TLS server")?;
+
+    Ok(tokio::spawn(async move {
+        if let Err(err) = server.serve(router.into_make_service()).await {
+            tracing::error!(error = %err, "https listener stopped");
+        }
+    }))
 }
 
 /// Read a raw PCM16 little-endian, mono, 16 kHz file.

@@ -134,6 +134,24 @@ async function main() {
 	await cdp.send('Page.navigate', { url });
 	await sleep(waitMs);
 
+	// Optional: click somewhere and then read a value back. Used to prove that
+	// a page which needs a gesture actually responds to one.
+	if (process.env.SHOT_CLICK) {
+		const [x, y] = process.env.SHOT_CLICK.split(',').map(Number);
+		for (const type of ['mousePressed', 'mouseReleased']) {
+			await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+		}
+		await sleep(Number(process.env.SHOT_AFTER_CLICK_MS ?? 2500));
+	}
+	if (process.env.SHOT_EVAL) {
+		const result = await cdp.send('Runtime.evaluate', {
+			expression: process.env.SHOT_EVAL,
+			returnByValue: true,
+			awaitPromise: true
+		});
+		console.log(`eval: ${JSON.stringify(result?.result?.value)}`);
+	}
+
 	const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
 	writeFileSync(outPath, Buffer.from(data, 'base64'));
 

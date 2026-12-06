@@ -38,3 +38,7 @@ target/llvm-cov/
 
 # Scratch space for the audio relay tool
 /build-tmp/
+
+# Generated TLS material — never commit a private key
+/data/tls/
+

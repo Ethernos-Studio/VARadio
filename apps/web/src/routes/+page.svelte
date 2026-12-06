@@ -66,7 +66,7 @@
 	}
 
 	let connState = $state<ConnState>('idle');
-	let statusDetail = $state('尚未连接');
+	let stateDetail = $state('尚未连接');
 	let url = $state(defaultUrl());
 	let welcome = $state<WelcomeMsg | null>(null);
 	let authResult = $state<AuthResultMsg | null>(null);
@@ -113,17 +113,26 @@
 
 	function handleState(state: ConnState, detail?: string) {
 		connState = state;
-		statusDetail = detail ?? '';
-		if (state === 'ready') {
-			// The socket is up. Audio waits for a gesture: browsers refuse to
-			// start an AudioContext before the user has touched the page.
-			statusDetail = '就绪 · 点击页面或按住发射开启音频';
-		}
+		stateDetail = detail ?? '';
 		if (state === 'closed' || state === 'failed') {
 			transmitting = false;
 			radioAudio?.setTransmitting(false);
 		}
 	}
+
+	/**
+	 * What the status pill says.
+	 *
+	 * Derived, not assigned: the audio state changes after the connection state
+	 * does, and a pill that keeps telling you to click after audio is already
+	 * running is a lie the operator cannot see through.
+	 */
+	const statusDetail = $derived.by(() => {
+		if (connState !== 'ready') return stateDetail;
+		if (micReady) return '就绪 · 麦克风已开启';
+		if (playbackReady) return '就绪 · 仅接收（麦克风未开）';
+		return '就绪 · 点一下页面开启音频';
+	});
 
 	function handleMessage(message: VarpMessage) {
 		if (message.kind === 'welcome') {
@@ -245,19 +254,26 @@
 	 */
 	async function beginAudio() {
 		if (!radioAudio) return;
-		if (!playbackReady) {
-			await radioAudio.start();
-			playbackReady = true;
-		}
-		if (micReady) return;
+		try {
+			if (!playbackReady) {
+				await radioAudio.start();
+				playbackReady = true;
+			}
+			if (micReady) return;
 
-		if (typeof window !== 'undefined' && !window.isSecureContext) {
-			micNote = '这个地址不是安全上下文：手机浏览器要求 HTTPS 才能用麦克风，所以现在只能收听。';
-			return;
+			if (typeof window !== 'undefined' && !window.isSecureContext) {
+				micNote =
+					'这个地址不是安全上下文：手机浏览器要求 HTTPS 才能用麦克风，所以现在只能收听。';
+				return;
+			}
+			await radioAudio.startCapture();
+			micReady = radioAudio.capturing;
+			if (!micReady && !micNote) micNote = '麦克风未开启';
+		} catch (error) {
+			// A failed AudioContext used to leave the UI asking for a click
+			// forever, with the reason only in the console.
+			micNote = `音频启动失败：${(error as Error).message}`;
 		}
-		await radioAudio.startCapture();
-		micReady = radioAudio.capturing;
-		if (!micReady && !micNote) micNote = '麦克风未开启';
 	}
 
 	/** Start audio on the first user gesture; browsers require one. */
