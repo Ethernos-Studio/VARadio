@@ -413,7 +413,14 @@ impl Shard {
 
                 // Front-end and filter selectivity, applied to the estimate.
                 let selectivity = crate::selectivity_db(delta, bandwidth);
-                let level_dbm = link.rx_power_dbm + selectivity + front_end;
+                // QSB: the same path, a moment later, is a different strength.
+                // Multipath on a drifting layer, not noise, and different for
+                // every pair of stations because the paths are different.
+                let fade = prop::qsb_db(
+                    prop::fading::pair_seed(u64::from(envelope.id), u64::from(station.id)),
+                    self.ticks as f64 * 0.020,
+                );
+                let level_dbm = link.rx_power_dbm + selectivity + front_end + fade;
                 let amplitude = prop::dbm_to_amplitude(level_dbm);
 
                 let entry = station
@@ -865,6 +872,57 @@ mod tests {
             "{} stations: {per_tick:?} per 20 ms tick ({:.0}% of real time)",
             4,
             per_tick.as_secs_f64() / 0.020 * 100.0
+        );
+    }
+
+    /// A carrier that holds a constant level is a signal from nowhere.
+    ///
+    /// This drives the real chain — modulator, mixer, channel filter, demod —
+    /// with an unchanging tone and watches the level wander, which is the only
+    /// way to know the fade reached the audio rather than dying in the budget.
+    #[test]
+    fn a_steady_transmitter_fades_in_and_out() {
+        let mut shard = Shard::new(21);
+        let tx = shard.add_station("Q1A");
+        let rx = shard.add_station("Q1B");
+        shard.station_mut(tx).unwrap().position = GeoPoint::new(35.68, 139.69);
+        shard.station_mut(rx).unwrap().position = GeoPoint::new(31.23, 121.47);
+        shard.station_mut(tx).unwrap().rig.power_w = 100;
+        shard.station_mut(tx).unwrap().set_ptt(true);
+
+        // One second per bucket, fifteen seconds of simulation.
+        let mut buckets: Vec<f64> = Vec::new();
+        let mut sum = 0.0f64;
+        let mut count = 0usize;
+        for tick in 0..750 {
+            shard
+                .station_mut(tx)
+                .unwrap()
+                .push_mic(&tone(BLOCK, 800.0, 0.42));
+            let outputs = shard.tick();
+            if let Some(out) = outputs.iter().find(|o| o.station == rx) {
+                for sample in &out.audio {
+                    let value = f64::from(*sample);
+                    sum += value * value;
+                    count += 1;
+                }
+            }
+            if tick % 50 == 49 {
+                buckets.push((sum / count as f64).sqrt());
+                sum = 0.0;
+                count = 0;
+            }
+        }
+
+        // Skip the first second: the AGC has not settled yet.
+        let settled = &buckets[1..];
+        let loudest = settled.iter().cloned().fold(0.0f64, f64::max);
+        let quietest = settled.iter().cloned().fold(f64::MAX, f64::min);
+        let spread_db = 20.0 * (loudest / quietest.max(1.0)).log10();
+        eprintln!("qsb spread over 14 s: {spread_db:.1} dB");
+        assert!(
+            spread_db > 2.0,
+            "the level never moved: {spread_db:.1} dB over fourteen seconds"
         );
     }
 

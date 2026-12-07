@@ -102,8 +102,10 @@ pub const EXTERNAL_NOISE_DB: f32 = 10.0;
 /// A one-hop F2 path is not free space between two ground antennas. Treating
 /// it as free space plus a fixed 20 dB is the standard rough rule, and it is
 /// what keeps a 100 W station at 500 km around S9 instead of S9+40.
+pub mod fading;
 pub mod ionosphere;
 
+pub use fading::qsb_db;
 pub use ionosphere::{Ionosphere, Path};
 
 /// The M1 skywave allowance, kept so the old tests still describe the old model.
