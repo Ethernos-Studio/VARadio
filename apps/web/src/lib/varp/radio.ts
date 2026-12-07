@@ -71,6 +71,8 @@ export interface RigSet {
 	nrLevel?: number;
 	notchHz?: number[];
 	squelchPct?: number;
+	/** Centre of the band scope in hertz; 0 follows the dial. */
+	spectrumCenterHz?: number;
 }
 
 /** Authoritative state after the server clamped the request. */
@@ -140,6 +142,7 @@ export function encodeRigSet(set: RigSet): Uint8Array {
 	if (set.nrLevel !== undefined) map.set(13, set.nrLevel);
 	if (set.notchHz !== undefined) map.set(14, set.notchHz);
 	if (set.squelchPct !== undefined) map.set(16, set.squelchPct);
+	if (set.spectrumCenterHz !== undefined) map.set(15, set.spectrumCenterHz);
 	return encodeMap(map);
 }
 
@@ -213,6 +216,7 @@ function readRigSet(map: Map<number, CborValue>): RigSet {
 	set.split = b(9);
 	set.attDb = n(10);
 	set.preamp = b(11);
+	set.spectrumCenterHz = typeof map.get(15) === 'number' ? (map.get(15) as number) : undefined;
 	set.nbLevel = n(12);
 	set.nrLevel = n(13);
 	set.squelchPct = n(16);

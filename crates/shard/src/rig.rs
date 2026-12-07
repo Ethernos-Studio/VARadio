@@ -76,6 +76,8 @@ pub struct Rig {
     pub att_db: u32,
     /// Front-end preamplifier.
     pub preamp: bool,
+    /// Centre of the band scope in hertz, or zero to follow the VFO.
+    pub spectrum_center_hz: u64,
     /// Squelch threshold, 0–100.
     pub squelch_pct: u32,
 }
@@ -94,6 +96,7 @@ impl Default for Rig {
             split: false,
             att_db: 0,
             preamp: false,
+            spectrum_center_hz: 0,
             squelch_pct: 0,
         }
     }
@@ -211,6 +214,21 @@ impl Rig {
         if let Some(squelch) = set.squelch_pct {
             self.squelch_pct = squelch.min(100);
         }
+        if let Some(center) = set.spectrum_center_hz {
+            // Zero means "follow the VFO"; anything else is clamped like the
+            // VFO itself, because the band scope cannot look outside the band.
+            if center == 0 {
+                self.spectrum_center_hz = 0;
+            } else {
+                let clamped = center.clamp(MIN_FREQ_HZ, MAX_FREQ_HZ);
+                if clamped != center {
+                    notes.push(format!(
+                        "spectrum centre {center} Hz is outside {MIN_FREQ_HZ}–{MAX_FREQ_HZ} Hz, clamped to {clamped}"
+                    ));
+                }
+                self.spectrum_center_hz = clamped;
+            }
+        }
 
         if !notes.is_empty() {
             applied.rejection = Some(notes.join("; "));
@@ -236,6 +254,7 @@ impl Rig {
             split: Some(self.split),
             att_db: Some(self.att_db),
             preamp: Some(self.preamp),
+            spectrum_center_hz: Some(self.spectrum_center_hz),
             nb_level: Some(0),
             nr_level: Some(0),
             notch_hz: Some(Vec::new()),

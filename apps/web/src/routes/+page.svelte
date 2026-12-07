@@ -78,6 +78,10 @@
 	let entries = $state<LogEntry[]>([]);
 	let transmitting = $state(false);
 	let micPeak = $state(0);
+	let rttMs = $state(0);
+	let utcClock = $state('--:--:--');
+	/** Centre of the band scope. Zero means "follow the dial". */
+	let viewCenter = $state(0);
 	let playbackReady = $state(false);
 	let micReady = $state(false);
 	let micNote = $state('');
@@ -95,7 +99,8 @@
 		) ?? BANDS[2]!
 	);
 	const freq = $derived(rig?.settings.rxFreqHz ?? 7_030_000);
-	const mode = $derived(rig?.settings.mode ?? MODE.LSB);
+	const MIN_FREQ_HZ = 1_800_000;
+	const MAX_FREQ_HZ = 1_300_000_000;	const mode = $derived(rig?.settings.mode ?? MODE.LSB);
 	const bandwidth = $derived(rig?.settings.filterBwHz ?? 2400);
 	const power = $derived(rig?.settings.powerW ?? 100);
 	const sMeter = $derived(rig ? formatSMeter(rig.sMeterDbm) : '—');
@@ -220,7 +225,9 @@
 				onState: handleState,
 				onMessage: handleMessage,
 				onLog: handleLog,
-				onRtt: () => {},
+				onRtt: (sample) => {
+					rttMs = Math.round(sample.rttMs);
+				},
 				onAudio: (samples) => radioAudio?.play(samples),
 				onSpectrum: (value) => {
 					spectrum = value;
@@ -233,6 +240,11 @@
 				},
 				onRigState: (state) => {
 					rig = state;
+					// Pin the display the first time we learn where the dial is, so
+					// that tuning from here on moves the marker and not the band.
+					if (viewCenter === 0 && (state.settings.rxFreqHz ?? 0) > 0) {
+						setViewCenter(state.settings.rxFreqHz ?? 0);
+					}
 				}
 			},
 			{
@@ -309,12 +321,39 @@
 	}
 
 	function tune(hz: number) {
-		const clamped = Math.max(1_800_000, Math.min(1_300_000_000, Math.round(hz)));
+		const clamped = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, Math.round(hz)));
+		// Clicking tunes; it deliberately does not move the display. A panadapter
+		// that slides under the cursor is impossible to aim with, because the
+		// thing you are pointing at is never where you left it.
 		pushRig({ rxFreqHz: clamped, txFreqHz: clamped });
+	}
+
+	/**
+	 * Wheel the dial, and move the display only when the marker is about to
+	 * leave it.
+	 *
+	 * One notch is 100 Hz — Shift 1 kHz, Alt 10 Hz — and the display jumps a
+	 * whole screen when the marker passes 80% of the half-width. A drift would
+	 * mean the frequency you are looking at is never the frequency you tuned.
+	 */
+	function stepBy(deltaHz: number) {
+		const next = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, freq + deltaHz));
+		pushRig({ rxFreqHz: next, txFreqHz: next });
+		const span = spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
+		const centre = viewCenter || freq;
+		if (Math.abs(next - centre) > span * 0.4) setViewCenter(next);
+	}
+
+	function setViewCenter(hz: number) {
+		viewCenter = hz;
+		pushRig({ spectrumCenterHz: hz });
 	}
 
 	function setBand(next: Band) {
 		pushRig({ rxFreqHz: next.dial, txFreqHz: next.dial, mode: next.mode });
+		// A band change is a change of scene, not a nudge of the dial, so the
+		// display follows it.
+		setViewCenter(next.dial);
 		client?.joinBand(next.id);
 	}
 
@@ -377,6 +416,15 @@
 	}
 
 	onMount(() => {
+		// Every operating position has a clock, and this one costs a line.
+		const tick = setInterval(() => {
+			utcClock = new Date().toISOString().slice(11, 19);
+		}, 1000);
+		utcClock = new Date().toISOString().slice(11, 19);
+		return () => clearInterval(tick);
+	});
+
+	onMount(() => {
 		// Restore the operator's position, or pick a random preset so two tabs
 		// do not land on top of each other.
 		let restored = false;
@@ -436,6 +484,12 @@
 		<span class="bars"><span class="fill" style="width: {sBars * 100}%"></span></span>
 	</div>
 
+	<div class="readouts">
+		<span><i>UTC</i>{utcClock}</span>
+		<span><i>RTT</i>{rttMs > 0 ? `${rttMs} ms` : '—'}</span>
+		<span><i>SR</i>{playbackReady && radioAudio ? `${(radioAudio.sampleRate / 1000).toFixed(1)} kHz` : '—'}</span>
+	</div>
+
 	<div
 		class="status"
 		class:ok={connState === 'ready'}
@@ -450,7 +504,7 @@
 
 <main class="layout">
 	<section class="stage">
-		<Scope {spectrum} freqHz={freq} bandwidthHz={bandwidth} ontune={tune} />
+		<Scope {spectrum} freqHz={freq} bandwidthHz={bandwidth} ontune={tune} onstep={stepBy} />
 
 		<div class="passband">
 			<span class="caption">通带内</span>
@@ -699,7 +753,7 @@
 		height: 32px;
 		display: grid;
 		place-items: center;
-		border-radius: 8px;
+		border-radius: 3px;
 		font-weight: 700;
 		color: #1a1206;
 		background: linear-gradient(160deg, var(--accent), #c47c07);
@@ -744,7 +798,7 @@
 		font-size: 13px;
 		color: var(--text);
 		border: 1px solid var(--line-bright);
-		border-radius: 5px;
+		border-radius: 2px;
 		padding: 1px 7px;
 	}
 
@@ -753,6 +807,28 @@
 		align-items: center;
 		gap: 8px;
 		margin-left: auto;
+	}
+
+	.readouts {
+		display: flex;
+		gap: 14px;
+		font-family: var(--mono);
+		font-size: 11px;
+		color: var(--text-dim);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.readouts span {
+		display: flex;
+		align-items: baseline;
+		gap: 4px;
+	}
+
+	.readouts i {
+		font-style: normal;
+		font-size: 9px;
+		letter-spacing: 0.08em;
+		color: var(--text-faint);
 	}
 
 	.smeter .label {
@@ -771,7 +847,7 @@
 	.bars {
 		width: 90px;
 		height: 8px;
-		border-radius: 4px;
+		border-radius: 2px;
 		background: #14181f;
 		border: 1px solid var(--line);
 		overflow: hidden;
@@ -869,7 +945,7 @@
 		padding: 10px 12px;
 		background: var(--panel);
 		border: 1px solid var(--line);
-		border-radius: 8px;
+		border-radius: 3px;
 		min-height: 42px;
 	}
 
@@ -893,7 +969,7 @@
 		font-family: var(--mono);
 		font-size: 11.5px;
 		padding: 3px 9px;
-		border-radius: 5px;
+		border-radius: 2px;
 		border: 1px solid var(--line-bright);
 		color: var(--text-dim);
 	}
@@ -922,7 +998,7 @@
 		padding: 14px;
 		background: var(--panel);
 		border: 1px solid var(--line);
-		border-radius: 10px;
+		border-radius: 3px;
 	}
 
 	.panel.small {
@@ -949,7 +1025,7 @@
 		padding: 4px 9px;
 		font-family: var(--mono);
 		font-size: 11.5px;
-		border-radius: 5px;
+		border-radius: 2px;
 		background: #10141a;
 		border: 1px solid var(--line);
 		color: var(--text-dim);
@@ -972,7 +1048,7 @@
 		padding: 5px 0;
 		font-family: var(--mono);
 		font-size: 12px;
-		border-radius: 5px;
+		border-radius: 2px;
 		background: #10141a;
 		border: 1px solid var(--line);
 		color: var(--text-dim);
@@ -1011,7 +1087,7 @@
 		font-size: 15px;
 		font-weight: 600;
 		letter-spacing: 0.08em;
-		border-radius: 9px;
+		border-radius: 3px;
 		border: 1px solid var(--bad-dim);
 		background: linear-gradient(180deg, #241014, #170a0d);
 		color: #ff8b8b;
@@ -1029,7 +1105,7 @@
 		font-weight: 400;
 		color: var(--text-faint);
 		border: 1px solid var(--line-bright);
-		border-radius: 4px;
+		border-radius: 2px;
 		padding: 1px 5px;
 	}
 
@@ -1091,7 +1167,7 @@
 	.notice {
 		margin: 6px 0 0;
 		padding: 7px 9px;
-		border-radius: 6px;
+		border-radius: 2px;
 		border-left: 2px solid var(--accent-dim);
 		background: rgba(255, 176, 32, 0.05);
 		font-size: 11px;
@@ -1174,7 +1250,7 @@
 		padding: 8px 12px;
 		background: var(--panel);
 		border: 1px solid var(--line);
-		border-radius: 8px;
+		border-radius: 3px;
 		list-style: none;
 	}
 

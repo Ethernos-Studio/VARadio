@@ -5,12 +5,14 @@
 		spectrum,
 		freqHz,
 		bandwidthHz,
-		ontune
+		ontune,
+		onstep
 	}: {
 		spectrum: Spectrum | null;
 		freqHz: number;
 		bandwidthHz: number;
 		ontune: (hz: number) => void;
+		onstep: (deltaHz: number) => void;
 	} = $props();
 
 	const ROW_HEIGHT = 2;
@@ -20,7 +22,7 @@
 
 	let spectrumCanvas = $state<HTMLCanvasElement | null>(null);
 	let waterfallCanvas = $state<HTMLCanvasElement | null>(null);
-	let dragging = $state(false);
+	let hoverHz = $state<number | null>(null);
 
 	function span(): number {
 		return spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
@@ -199,37 +201,48 @@
 		drawWaterfallRow();
 	});
 
-	function hzFromEvent(event: PointerEvent): number | null {
-		const canvas = spectrumCanvas ?? waterfallCanvas;
+	function hzFromEvent(event: PointerEvent): number | null {		const canvas = spectrumCanvas ?? waterfallCanvas;
 		if (!canvas || !spectrum) return null;
 		const rect = canvas.getBoundingClientRect();
 		const ratio = (event.clientX - rect.left) / rect.width;
 		return Math.round(spectrum.freqStartHz + ratio * span());
 	}
 
+	function hoverPct(): number {
+		if (hoverHz === null || !spectrum) return 0;
+		const ratio = ((hoverHz - spectrum.freqStartHz) / span()) * 100;
+		return Math.max(0, Math.min(100, ratio));
+	}
+
+	function hoverDbm(): number {
+		if (hoverHz === null || !spectrum) return FLOOR_DBM;
+		const ratio = (hoverHz - spectrum.freqStartHz) / span();
+		const index = Math.round(ratio * (spectrum.binCount - 1));
+		return Math.round(binDbm(Math.max(0, Math.min(spectrum.binCount - 1, index))));
+	}
+
 	function onPointerDown(event: PointerEvent) {
-		dragging = true;
-		(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+		// Click to tune, and nothing else. The view does not move: a panadapter
+		// whose display slides under the cursor as you tune is impossible to aim,
+		// because the thing you are pointing at is never where you left it.
 		const hz = hzFromEvent(event);
 		if (hz !== null) ontune(hz);
 	}
 
 	function onPointerMove(event: PointerEvent) {
-		if (!dragging) return;
-		const hz = hzFromEvent(event);
-		if (hz !== null) ontune(hz);
+		hoverHz = hzFromEvent(event);
 	}
 
-	function onPointerUp(event: PointerEvent) {
-		dragging = false;
-		(event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+	function onPointerLeave() {
+		hoverHz = null;
 	}
 
 	function onWheel(event: WheelEvent) {
 		event.preventDefault();
-		const step = event.shiftKey ? 1000 : 100;
-		const direction = event.deltaY > 0 ? -1 : 1;
-		ontune(freqHz + direction * step);
+		// 100 Hz per notch, 1 kHz with Shift, 10 Hz with Alt — the three steps a
+		// dial would have. The page decides when the display has to move.
+		const step = event.shiftKey ? 1000 : event.altKey ? 10 : 100;
+		onstep(event.deltaY > 0 ? -step : step);
 	}
 </script>
 
@@ -243,13 +256,19 @@
 	aria-valuenow={freqHz}
 	onpointerdown={onPointerDown}
 	onpointermove={onPointerMove}
-	onpointerup={onPointerUp}
-	onpointercancel={onPointerUp}
+	onpointerleave={onPointerLeave}
 	onwheel={onWheel}
 >
 	<canvas bind:this={spectrumCanvas} class="spectrum"></canvas>
-	<canvas bind:this={waterfallCanvas} class="waterfall"
-	></canvas>
+	<canvas bind:this={waterfallCanvas} class="waterfall"></canvas>
+	{#if hoverHz !== null}
+		<span class="readout" style="left: {hoverPct()}%">
+			{(hoverHz / 1e6).toFixed(4)}
+			{#if spectrum && hoverHz >= spectrum.freqStartHz && hoverHz <= spectrum.freqStartHz + span()}
+				<span class="level">{hoverDbm()} dBm</span>
+			{/if}
+		</span>
+	{/if}
 	{#if !spectrum}
 		<p class="idle">等待频谱…</p>
 	{/if}
@@ -305,5 +324,26 @@
 		color: var(--text-faint);
 		font-size: 12px;
 		pointer-events: none;
+	}
+
+	/* The number under the cursor, the way every panadapter does it. */
+	.readout {
+		position: absolute;
+		top: 3px;
+		transform: translateX(-50%);
+		padding: 1px 5px;
+		white-space: nowrap;
+		font-family: var(--mono);
+		font-size: 10px;
+		line-height: 1.4;
+		color: #b9c4d2;
+		background: rgba(6, 8, 11, 0.82);
+		border: 1px solid var(--line);
+		pointer-events: none;
+	}
+
+	.readout .level {
+		margin-left: 6px;
+		color: var(--accent);
 	}
 </style>

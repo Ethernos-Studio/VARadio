@@ -117,6 +117,12 @@ pub struct RigSet {
     pub att_db: Option<u32>,
     /// Front-end preamplifier.
     pub preamp: Option<bool>,
+    /// Centre of the band scope, in hertz.
+    ///
+    /// Independent of the tuned frequency: the operator can watch one part of
+    /// the band while listening to another, exactly like a panadapter. Zero or
+    /// absent means "follow the VFO", which is what a plain radio does.
+    pub spectrum_center_hz: Option<u64>,
     /// Noise blanker level, 0–3.
     pub nb_level: Option<u32>,
     /// Noise reduction level, 0–10.
@@ -174,6 +180,9 @@ impl RigSet {
         if let Some(v) = self.squelch_pct {
             w.put_u32(16, v);
         }
+        if let Some(v) = self.spectrum_center_hz {
+            w.put_u64(15, v);
+        }
     }
 
     pub(crate) fn read(r: &MapReader) -> Result<Self> {
@@ -196,6 +205,7 @@ impl RigSet {
             split: r.opt_bool(9, "split")?,
             att_db: r.opt_u32(10, "att_db")?,
             preamp: r.opt_bool(11, "preamp")?,
+            spectrum_center_hz: r.opt_u64(15, "spectrum_center_hz")?,
             nb_level: r.opt_u32(12, "nb_level")?,
             nr_level: r.opt_u32(13, "nr_level")?,
             notch_hz: r.opt_i64_array(14, "notch_hz")?,

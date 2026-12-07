@@ -501,7 +501,17 @@ impl Shard {
     /// Build a band-scope frame centred on a station's tuning.
     pub fn spectrum(&self, id: StationId) -> Option<SpectrumView> {
         let listener = self.stations.get(&id)?;
-        let centre = listener.rig.receive_frequency_hz() as f64;
+        let centre = {
+            // The band scope has its own centre so that tuning does not drag
+            // the display around underneath the operator's cursor. Zero means
+            // the operator never moved it, so it follows the VFO.
+            let fixed = listener.rig.spectrum_center_hz;
+            if fixed == 0 {
+                listener.rig.receive_frequency_hz() as f64
+            } else {
+                fixed as f64
+            }
+        };
         let start = centre - SPECTRUM_SPAN_HZ / 2.0;
         let bin_width = SPECTRUM_SPAN_HZ / SPECTRUM_BINS as f64;
         let base_dbm: i32 = -140;

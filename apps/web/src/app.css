@@ -30,24 +30,12 @@ body {
 	margin: 0;
 	padding: 0;
 	min-height: 100%;
-}
-
-body {
-	background-color: var(--bg);
-	background-image:
-		radial-gradient(circle at 18% -10%, rgba(255, 176, 32, 0.07), transparent 45%),
-		radial-gradient(circle at 92% 0%, rgba(74, 163, 255, 0.05), transparent 40%),
-		linear-gradient(var(--bg-grid) 1px, transparent 1px),
-		linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
-	background-size:
-		auto,
-		auto,
-		48px 48px,
-		48px 48px;
+	/* A shack at night is flat and dark. No gradients, no grid: the only thing
+	   that should glow is the radio. */
+	background: var(--bg);
 	color: var(--text);
 	font-family: var(--sans);
-	font-size: 14px;
-	line-height: 1.55;
+	font-size: 13px;
 	-webkit-font-smoothing: antialiased;
 }
 
