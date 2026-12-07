@@ -512,6 +512,16 @@
 		radioAudio?.setMonitor(!transmitting && (squelch === 0 || squelchOpen));
 	});
 
+	$effect(() => {
+		// A decode strip belongs to one signal on one frequency. Retuning or
+		// changing mode starts a new one rather than appending to the last, which
+		// is what made it grow without end.
+		void freq;
+		void mode;
+		cw.reset();
+		cwText = '';
+	});
+
 	function setBand(next: Band) {
 		pushRig({ rxFreqHz: next.dial, txFreqHz: next.dial, mode: next.mode });
 		// A band change is a change of scene, not a nudge of the dial, so the

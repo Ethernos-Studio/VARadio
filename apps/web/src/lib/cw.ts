@@ -105,7 +105,10 @@ export class CwDecoder {
 
 		// A noise floor that follows the quiet parts and ignores the loud ones.
 		this.noise = this.keyed ? this.noise : this.noise * 0.98 + tone * 0.02;
-		const threshold = Math.max(this.noise * 3.0, 200);
+		// A high absolute floor, because the alternative is worse: a detector
+		// that opens on noise prints a wall of characters that mean nothing.
+		// Silence when unsure is the only honest default.
+		const threshold = Math.max(this.noise * 4.0, 900);
 		const on = tone > threshold;
 
 		this.samples += block.length;
@@ -129,6 +132,8 @@ export class CwDecoder {
 	}
 
 	private endMark(length: number): void {
+		// A blip shorter than half a dot is a click, not a mark.
+		if (length < this.dot * 0.4) return;
 		// Shorter than a dot and a half is a dot; longer is a dash. The dot
 		// length tracks what is actually being sent, so a slow fist still reads.
 		const dot = length <= this.dot * 2 ? '.' : '-';
@@ -145,7 +150,8 @@ export class CwDecoder {
 		} else if (length > this.dot * 2) {
 			this.flush();
 		}
-		if (this.text.length > 200) this.text = this.text.slice(-200);
+		// Keep only the tail: a decode strip is a window, not an archive.
+		if (this.text.length > 80) this.text = this.text.slice(-80);
 	}
 
 	private flush(): void {
@@ -157,7 +163,7 @@ export class CwDecoder {
 		}
 		const letter = MORSE[this.marks];
 		if (letter) this.text += letter;
-		else this.text += '¿';
+		// A character on the screen is a claim that there was one.
 		this.marks = '';
 	}
 }
