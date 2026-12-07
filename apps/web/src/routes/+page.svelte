@@ -408,6 +408,34 @@
 		}
 	}
 
+	/**
+	 * The dial, split into digits that can each be nudged on their own.
+	 *
+	 * This is how every radio with a knob and every panadapter with a mouse
+	 * tunes: you point at the digit you mean. Clicking the top half adds one of
+	 * that place, the bottom half takes one away — 1 Hz at the right, 1 MHz at
+	 * the left.
+	 */
+	const DIGITS = $derived.by(() => {
+		const text = formatHz(freq);
+		const cells: { ch: string; place: number }[] = [];
+		let place = 1;
+		for (let i = text.length - 1; i >= 0; i -= 1) {
+			const ch = text[i]!;
+			if (ch >= '0' && ch <= '9') {
+				cells.unshift({ ch, place });
+				place *= 10;
+			} else {
+				cells.unshift({ ch, place: 0 });
+			}
+		}
+		return cells;
+	});
+
+	function nudgeDigit(place: number, sign: number) {
+		tune(freq + sign * place);
+	}
+
 	function formatHz(hz: number): string {
 		const mhz = Math.floor(hz / 1_000_000);
 		const khz = Math.floor((hz % 1_000_000) / 1000);
@@ -472,7 +500,31 @@
 	</div>
 
 	<div class="dial">
-		<span class="freq">{formatHz(freq)}</span>
+		<span class="freq">
+			{#each DIGITS as cell}
+				{#if cell.place > 0}
+					<span class="digit">
+						<span class="glyph">{cell.ch}</span>
+						<span
+							class="zone plus"
+							role="button"
+							tabindex="-1"
+							aria-label={`增加 ${cell.place} 赫兹`}
+							onpointerdown={() => nudgeDigit(cell.place, 1)}
+						></span>
+						<span
+							class="zone minus"
+							role="button"
+							tabindex="-1"
+							aria-label={`减少 ${cell.place} 赫兹`}
+							onpointerdown={() => nudgeDigit(cell.place, -1)}
+						></span>
+					</span>
+				{:else}
+					<span class="sep">{cell.ch}</span>
+				{/if}
+			{/each}
+		</span>
 		<span class="unit">MHz</span>
 		<span class="mode">{modeName(mode)}</span>
 		<span class="bw">{bandwidth} Hz</span>
@@ -794,12 +846,56 @@
 	}
 
 	.freq {
+		display: inline-flex;
+		align-items: baseline;
 		font-family: var(--mono);
 		font-size: 30px;
 		letter-spacing: 0.03em;
 		color: var(--accent);
 		text-shadow: 0 0 22px rgba(255, 176, 32, 0.28);
 		font-variant-numeric: tabular-nums;
+	}
+
+	/* Each digit is its own control: the top half counts up, the bottom half
+	   counts down, and the colour says which before you commit. */
+	.digit {
+		position: relative;
+		display: inline-block;
+	}
+
+	.digit .glyph {
+		position: relative;
+		z-index: 1;
+		pointer-events: none;
+	}
+
+	.digit .zone {
+		position: absolute;
+		left: -1px;
+		right: -1px;
+		height: 50%;
+		cursor: ns-resize;
+		z-index: 2;
+	}
+
+	.digit .zone.plus {
+		top: 0;
+	}
+
+	.digit .zone.minus {
+		bottom: 0;
+	}
+
+	.digit .zone.plus:hover {
+		background: rgba(214, 64, 54, 0.38);
+	}
+
+	.digit .zone.minus:hover {
+		background: rgba(64, 104, 214, 0.48);
+	}
+
+	.sep {
+		opacity: 0.7;
 	}
 
 	.unit,
