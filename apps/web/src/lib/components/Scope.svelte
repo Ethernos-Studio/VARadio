@@ -5,6 +5,7 @@
 		spectrum,
 		freqHz,
 		bandwidthHz,
+		bandPlan,
 		ontune,
 		ontunedrag,
 		onstep,
@@ -13,6 +14,8 @@
 		spectrum: Spectrum | null;
 		freqHz: number;
 		bandwidthHz: number;
+		/** Regulatory sub-bands to mark on the scale. */
+		bandPlan: { low: number; high: number; kind: string; label: string }[];
 		ontune: (hz: number) => void;
 		ontunedrag: (hz: number) => void;
 		onstep: (deltaHz: number) => void;
@@ -155,7 +158,7 @@
 		if (!canvas || !spectrum) return;
 		const dpr = window.devicePixelRatio || 1;
 		const width = canvas.clientWidth || 640;
-		const height = canvas.clientHeight || 18;
+		const height = canvas.clientHeight || 22;
 		if (canvas.width !== Math.round(width * dpr)) {
 			canvas.width = Math.round(width * dpr);
 			canvas.height = Math.round(height * dpr);
@@ -180,8 +183,8 @@
 			const x = Math.round(((hz - start) / total) * width) + 0.5;
 			ctx.strokeStyle = 'rgba(120,136,158,0.55)';
 			ctx.beginPath();
-			ctx.moveTo(x, height - 6);
-			ctx.lineTo(x, height);
+			ctx.moveTo(x, height - 13);
+			ctx.lineTo(x, height - 8);
 			ctx.stroke();
 
 			// Minor ticks between labels.
@@ -190,8 +193,8 @@
 				if (mx > width) break;
 				ctx.strokeStyle = 'rgba(120,136,158,0.25)';
 				ctx.beginPath();
-				ctx.moveTo(mx, height - 3);
-				ctx.lineTo(mx, height);
+				ctx.moveTo(mx, height - 11);
+				ctx.lineTo(mx, height - 8);
 				ctx.stroke();
 			}
 
@@ -201,6 +204,31 @@
 			const textWidth = ctx.measureText(label).width;
 			const textX = Math.max(2, Math.min(width - textWidth - 2, x - textWidth / 2));
 			ctx.fillText(label, textX, 1);
+		}
+
+		// The band plan: which part of the band is for what. Every regulator
+		// publishes one, every operator is expected to know it, and no ordinary
+		// SDR draws it.
+		const stripTop = height - 6;
+		for (const segment of bandPlan ?? []) {
+			const from = Math.max(segment.low, start);
+			const to = Math.min(segment.high, start + total);
+			if (to <= from) continue;
+			const x0 = ((from - start) / total) * width;
+			const x1 = ((to - start) / total) * width;
+			ctx.fillStyle =
+				segment.kind === 'cw'
+					? 'rgba(90,140,230,0.55)'
+					: segment.kind === 'data'
+						? 'rgba(70,190,140,0.55)'
+						: 'rgba(230,170,60,0.5)';
+			ctx.fillRect(x0, stripTop, Math.max(1, x1 - x0), 3);
+
+			if (x1 - x0 > 26) {
+				ctx.fillStyle = 'rgba(190,200,215,0.85)';
+				ctx.font = '8px ui-monospace, monospace';
+				ctx.fillText(segment.label, x0 + 3, stripTop - 1);
+			}
 		}
 	}
 
@@ -290,14 +318,24 @@
 	}
 
 	$effect(() => {
-		// Touch the reactive dependencies explicitly.
+		// Scrolling the waterfall is tied to *new data arriving*, and to nothing
+		// else. Putting the cursor position in this dependency list made every
+		// pointer move advance the waterfall by a row, so the display flowed
+		// faster the more the mouse was moved — which is not a rendering
+		// optimisation, it is the history of the band being rewritten.
 		void spectrum;
-		void freqHz;
-		void bandwidthHz;
-		void hoverHz;
 		drawRuler();
 		drawSpectrum();
 		drawWaterfallRow();
+	});
+
+	$effect(() => {
+		// Overlays only: the cursor, and the passband following the dial. These
+		// redraw the spectrum and must never touch the waterfall.
+		void hoverHz;
+		void freqHz;
+		void bandwidthHz;
+		drawSpectrum();
 	});
 
 	function hzFromEvent(event: PointerEvent): number | null {		const canvas = spectrumCanvas ?? waterfallCanvas;
@@ -460,7 +498,7 @@
 	/* Heights live in CSS so a phone gets a shorter scope without the canvas
 	   backing store and the drawn size disagreeing. */
 	.ruler {
-		height: 18px;
+		height: 22px;
 	}
 
 	.spectrum {

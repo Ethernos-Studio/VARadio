@@ -123,7 +123,7 @@ impl Live {
         if let Some(beacon) = shard.station_mut(station) {
             beacon.position = prop::GeoPoint::new(35.68, 139.69);
             beacon.rig.apply(&varp::RigSet {
-                rx_freq_hz: Some(7_030_000),
+                rx_freq_hz: Some(7_050_000),
                 mode: Some(varp::Mode::Lsb),
                 // A hundred watts and a dipole: an ordinary station, and enough
                 // that the thing an operator hears is the audio path rather

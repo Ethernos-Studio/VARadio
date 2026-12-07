@@ -37,7 +37,7 @@
 	const BANDS: Band[] = [
 		{ id: '160m', label: '160m', low: 1_800_000, high: 2_000_000, dial: 1_840_000, mode: MODE.LSB },
 		{ id: '80m', label: '80m', low: 3_500_000, high: 4_000_000, dial: 3_700_000, mode: MODE.LSB },
-		{ id: '40m', label: '40m', low: 7_000_000, high: 7_300_000, dial: 7_030_000, mode: MODE.LSB },
+		{ id: '40m', label: '40m', low: 7_000_000, high: 7_300_000, dial: 7_050_000, mode: MODE.LSB },
 		{ id: '30m', label: '30m', low: 10_100_000, high: 10_150_000, dial: 10_120_000, mode: MODE.USB },
 		{ id: '20m', label: '20m', low: 14_000_000, high: 14_350_000, dial: 14_200_000, mode: MODE.USB },
 		{ id: '17m', label: '17m', low: 18_068_000, high: 18_168_000, dial: 18_100_000, mode: MODE.USB },
@@ -107,6 +107,69 @@
 				(rig?.settings.rxFreqHz ?? 0) >= b.low && (rig?.settings.rxFreqHz ?? 0) <= b.high
 		) ?? BANDS[2]!
 	);
+	/**
+	 * IARU Region 3 band plan, approximated.
+	 *
+	 * Every regulator publishes one and every operator is expected to know it;
+	 * transmitting on the CW end of forty metres with a 2.4 kHz SSB signal is a
+	 * real mistake, and one this simulates faithfully. The boundaries here are
+	 * close but not authoritative — the point is that the radio shows you where
+	 * you are.
+	 */
+	const BAND_PLANS: Record<string, { low: number; high: number; kind: string; label: string }[]> =
+		{
+			'160m': [
+				{ low: 1_800_000, high: 1_840_000, kind: 'cw', label: 'CW' },
+				{ low: 1_840_000, high: 2_000_000, kind: 'ssb', label: 'SSB' }
+			],
+			'80m': [
+				{ low: 3_500_000, high: 3_570_000, kind: 'cw', label: 'CW' },
+				{ low: 3_570_000, high: 3_600_000, kind: 'data', label: 'DIG' },
+				{ low: 3_600_000, high: 3_900_000, kind: 'ssb', label: 'SSB' }
+			],
+			'40m': [
+				{ low: 7_000_000, high: 7_030_000, kind: 'cw', label: 'CW' },
+				{ low: 7_030_000, high: 7_040_000, kind: 'data', label: 'DIG' },
+				{ low: 7_040_000, high: 7_300_000, kind: 'ssb', label: 'SSB' }
+			],
+			'30m': [
+				{ low: 10_100_000, high: 10_130_000, kind: 'cw', label: 'CW' },
+				{ low: 10_130_000, high: 10_150_000, kind: 'data', label: 'DIG' }
+			],
+			'20m': [
+				{ low: 14_000_000, high: 14_070_000, kind: 'cw', label: 'CW' },
+				{ low: 14_070_000, high: 14_112_000, kind: 'data', label: 'DIG' },
+				{ low: 14_112_000, high: 14_350_000, kind: 'ssb', label: 'SSB' }
+			],
+			'17m': [
+				{ low: 18_068_000, high: 18_095_000, kind: 'cw', label: 'CW' },
+				{ low: 18_095_000, high: 18_110_000, kind: 'data', label: 'DIG' },
+				{ low: 18_110_000, high: 18_168_000, kind: 'ssb', label: 'SSB' }
+			],
+			'15m': [
+				{ low: 21_000_000, high: 21_070_000, kind: 'cw', label: 'CW' },
+				{ low: 21_070_000, high: 21_150_000, kind: 'data', label: 'DIG' },
+				{ low: 21_150_000, high: 21_450_000, kind: 'ssb', label: 'SSB' }
+			],
+			'12m': [
+				{ low: 24_890_000, high: 24_915_000, kind: 'cw', label: 'CW' },
+				{ low: 24_915_000, high: 24_930_000, kind: 'data', label: 'DIG' },
+				{ low: 24_930_000, high: 24_990_000, kind: 'ssb', label: 'SSB' }
+			],
+			'10m': [
+				{ low: 28_000_000, high: 28_070_000, kind: 'cw', label: 'CW' },
+				{ low: 28_070_000, high: 28_190_000, kind: 'data', label: 'DIG' },
+				{ low: 28_190_000, high: 29_700_000, kind: 'ssb', label: 'SSB' }
+			]
+		};
+
+	const bandPlan = $derived(BAND_PLANS[band.id] ?? []);
+
+	/** The segment the dial is sitting in, which is the thing being practised. */
+	const currentSegment = $derived(
+		bandPlan.find((s) => freq >= s.low && freq < s.high)?.label ?? '—'
+	);
+
 	const freq = $derived(rig?.settings.rxFreqHz ?? 7_030_000);
 	const MIN_FREQ_HZ = 1_800_000;
 	const MAX_FREQ_HZ = 1_300_000_000;	const mode = $derived(rig?.settings.mode ?? MODE.LSB);
@@ -206,6 +269,11 @@
 	function announceStation() {
 		client?.defineStation(authResult?.callsign ?? 'Q0XXX', qthLat, qthLon, 'dipole');
 		client?.joinBand(band.id);
+		// Joining a band means landing on its calling frequency, the way an
+		// operator does. The dial should not inherit whatever the last station
+		// happened to leave in the server's default.
+		pushRig({ rxFreqHz: band.dial, txFreqHz: band.dial, mode: band.mode });
+		setViewCenter(band.dial);
 	}
 
 	function connect() {
@@ -604,6 +672,7 @@
 		<span class="unit">MHz</span>
 		<span class="mode">{modeName(mode)}</span>
 		<span class="bw">{bandwidth} Hz</span>
+		<span class="seg" class:outside={currentSegment === '—'}>{currentSegment}</span>
 	</div>
 
 	<div class="smeter" title={rig ? `${rig.sMeterDbm} dBm` : ''}>
@@ -640,6 +709,7 @@
 			ontunedrag={tuneDrag}
 			onstep={stepBy}
 			onbandwidth={setBandwidth}
+			{bandPlan}
 		/>
 
 		<div class="passband">
