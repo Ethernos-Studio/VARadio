@@ -94,6 +94,7 @@
 	let viewCenter = $state(0);
 	const cw = new CwDecoder();
 	let cwText = $state('');
+	let cwLevel = $state(0);
 	let playbackReady = $state(false);
 	let micReady = $state(false);
 	let micNote = $state('');
@@ -325,6 +326,7 @@
 					if (mode === MODE.CW && !transmitting) {
 						cw.push(samples);
 						cwText = cw.decoded;
+						cwLevel = Math.round(cw.tone);
 					}
 				},
 				onSpectrum: (value) => {
@@ -789,6 +791,7 @@
 			<div class="passband">
 				<span class="caption">抄收</span>
 				<span class="cw-text">{cwText || '等待信号…'}</span>
+				<span class="mono cw-level">{cwLevel}</span>
 			</div>
 		{/if}
 
@@ -1591,6 +1594,12 @@
 		font-size: 11px;
 		line-height: 1.6;
 		color: #c79a4a;
+	}
+
+	.cw-level {
+		margin-left: auto;
+		font-size: 10px;
+		color: var(--text-faint);
 	}
 
 	.cw-text {

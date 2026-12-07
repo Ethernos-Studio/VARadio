@@ -137,6 +137,11 @@ export class CwDecoder {
 		return Math.min(1, this.level / 6000);
 	}
 
+	/** Level of the strongest tone in the last block, in audio units. */
+	get tone(): number {
+		return this.level;
+	}
+
 	/** Everything decoded since the last reset. */
 	get decoded(): string {
 		return this.text;
