@@ -163,7 +163,9 @@ export class CwDecoder {
 		if (length > this.dot * 6) {
 			this.flush();
 			this.text += ' ';
-		} else if (length > this.dot * 2) {
+		} else if (length > this.dot * 1.8) {
+			// Slightly under three units: a real fist at speed is rarely dead
+			// on the standard, and waiting for a textbook gap loses characters.
 			this.flush();
 		}
 		// Keep only the tail: a decode strip is a window, not an archive.
@@ -172,14 +174,21 @@ export class CwDecoder {
 
 	private flush(): void {
 		if (!this.marks) return;
-		// Longer than the longest real character is noise, not a character.
-		if (this.marks.length > 7) {
-			this.marks = '';
+		// Take the longest valid prefix and keep the remainder.
+		//
+		// Holding a paddle sends a continuous stream of marks separated by one
+		// unit — which is *inside* a character, by definition, so no character
+		// boundary ever arrives and nothing is ever printed. Dropping the whole
+		// buffer when it grew past seven marks made that permanent silence. The
+		// longest prefix that is a real character is emitted and the rest is
+		// carried forward.
+		let take = Math.min(this.marks.length, 7);
+		while (take > 0 && !MORSE[this.marks.slice(0, take)]) take -= 1;
+		if (take === 0) {
+			this.marks = this.marks.slice(1);
 			return;
 		}
-		const letter = MORSE[this.marks];
-		if (letter) this.text += letter;
-		// A character on the screen is a claim that there was one.
-		this.marks = '';
+		this.text += MORSE[this.marks.slice(0, take)];
+		this.marks = this.marks.slice(take);
 	}
 }
