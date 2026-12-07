@@ -258,16 +258,26 @@ impl Live {
                 }
             }
 
+            let ionosphere = shard.ionosphere();
+
             if with_sideband {
                 // A periodic authoritative snapshot: it carries the live
                 // S-meter, and it quietly corrects any optimistic change the
                 // client made in the UI.
                 if let Some(station) = shard.station(output.station) {
+                    // What the ionosphere is doing over this operator's own
+                    // position, so the UI can say which bands are open instead
+                    // of leaving them to infer it from the clock.
+                    let here = station.position;
+                    let fo_f2 = ionosphere.fo_f2_hz(here.lat, here.lon);
+                    let muf_1500 = fo_f2 * prop::Ionosphere::muf_factor(1_500.0);
                     let state = Varp::RigState(varp::RigState {
                         settings: station.rig.to_set(),
                         s_meter_dbm: station.last_s_meter_dbm.round() as i32,
                         snr_db_x10: (station.last_snr_db * 10.0).round() as i32,
                         rejection: None,
+                        fo_f2_hz: fo_f2.round() as u32,
+                        muf_1500_hz: muf_1500.round() as u32,
                     });
                     link.seq_sideband = link.seq_sideband.wrapping_add(1);
                     if let Some(frame) = encode(&state, 0, link.seq_sideband, sim_time_us) {

@@ -738,6 +738,8 @@ mod tests {
                 s_meter_dbm: -73,
                 snr_db_x10: 243,
                 rejection: Some("clamped to licence limit".into()),
+                fo_f2_hz: 5_200_000,
+                muf_1500_hz: 9_400_000,
             }),
             Message::Ptt(Ptt {
                 on: true,

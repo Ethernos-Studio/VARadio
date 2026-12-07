@@ -257,6 +257,10 @@ pub struct RigState {
     pub snr_db_x10: i32,
     /// Why part of the request was refused or clamped, if it was.
     pub rejection: Option<String>,
+    /// F2 layer critical frequency over the operator, hertz.
+    pub fo_f2_hz: u32,
+    /// Highest usable frequency for a 1500 km path, hertz.
+    pub muf_1500_hz: u32,
 }
 
 impl RigState {
@@ -266,6 +270,8 @@ impl RigState {
         w.put_i64(100, i64::from(self.s_meter_dbm));
         w.put_i64(101, i64::from(self.snr_db_x10));
         w.put_optional_text(102, self.rejection.as_deref());
+        w.put_u32(103, self.fo_f2_hz);
+        w.put_u32(104, self.muf_1500_hz);
         w.build()
     }
 
@@ -275,6 +281,8 @@ impl RigState {
             s_meter_dbm: r.req_i64(100, "s_meter_dbm")? as i32,
             snr_db_x10: r.req_i64(101, "snr_db_x10")? as i32,
             rejection: r.opt_text(102, "rejection")?,
+            fo_f2_hz: r.opt_u32(103, "fo_f2_hz")?.unwrap_or(0),
+            muf_1500_hz: r.opt_u32(104, "muf_1500_hz")?.unwrap_or(0),
         })
     }
 }

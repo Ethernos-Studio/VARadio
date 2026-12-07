@@ -643,6 +643,26 @@
 		/>
 
 		<div class="passband">
+			<span class="caption">传播</span>
+			{#if rig && rig.muf1500Hz > 0}
+				<span class="mono prop">
+					foF2 {(rig.foF2Hz / 1e6).toFixed(1)}
+					<em>MHz</em>
+				</span>
+				<span class="mono prop">
+					MUF(1500 km) {(rig.muf1500Hz / 1e6).toFixed(1)}
+					<em>MHz</em>
+				</span>
+				<span class="chip" class:muted={freq > rig.muf1500Hz}>
+					<b>{band.label}</b>
+					{freq > rig.muf1500Hz ? '超出 MUF · 通不了' : '低于 MUF · 可通'}
+				</span>
+			{:else}
+				<span class="quiet">等待电波环境…</span>
+			{/if}
+		</div>
+
+		<div class="passband">
 			<span class="caption">通带内</span>
 			{#if contributors.length === 0}
 				<span class="quiet">只有噪声</span>
@@ -1378,6 +1398,17 @@
 		font-size: 11px;
 		line-height: 1.6;
 		color: #c79a4a;
+	}
+
+	.prop {
+		color: var(--text);
+		font-size: 11px;
+	}
+
+	.prop em {
+		font-style: normal;
+		color: var(--text-faint);
+		font-size: 9.5px;
 	}
 
 	.coords {

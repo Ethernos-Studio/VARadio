@@ -519,11 +519,18 @@ impl Session {
         let Some(station) = self.station else {
             return;
         };
-        let state = self.app.live.with_station(station, |s| RigState {
-            settings: s.rig.to_set(),
-            s_meter_dbm: s.last_s_meter_dbm.round() as i32,
-            snr_db_x10: (s.last_snr_db * 10.0).round() as i32,
-            rejection: rejection.clone(),
+        let ionosphere = self.app.live.ionosphere();
+        let state = self.app.live.with_station(station, |s| {
+            let here = s.position;
+            let fo_f2 = ionosphere.fo_f2_hz(here.lat, here.lon);
+            RigState {
+                settings: s.rig.to_set(),
+                s_meter_dbm: s.last_s_meter_dbm.round() as i32,
+                snr_db_x10: (s.last_snr_db * 10.0).round() as i32,
+                rejection: rejection.clone(),
+                fo_f2_hz: fo_f2.round() as u32,
+                muf_1500_hz: (fo_f2 * prop::Ionosphere::muf_factor(1_500.0)).round() as u32,
+            }
         });
         if let Some(state) = state {
             self.send(&Message::RigState(state));

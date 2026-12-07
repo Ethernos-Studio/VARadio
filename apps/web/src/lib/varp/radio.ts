@@ -81,6 +81,10 @@ export interface RigState {
 	sMeterDbm: number;
 	snrDbX10: number;
 	rejection?: string;
+	/** F2 layer critical frequency over the operator, hertz. */
+	foF2Hz: number;
+	/** Highest usable frequency for a 1500 km path, hertz. */
+	muf1500Hz: number;
 }
 
 export interface Spectrum {
@@ -228,7 +232,9 @@ export function decodeRigState(map: Map<number, CborValue>): RigState {
 		settings: readRigSet(map),
 		sMeterDbm: asNumber(required(map, 100, 's_meter_dbm'), 's_meter_dbm'),
 		snrDbX10: asNumber(required(map, 101, 'snr_db_x10'), 'snr_db_x10'),
-		rejection: optional(map, 102, (v) => asString(v, 'rejection'))
+		rejection: optional(map, 102, (v) => asString(v, 'rejection')),
+		foF2Hz: optional(map, 103, (v) => asNumber(v, 'fo_f2_hz')) ?? 0,
+		muf1500Hz: optional(map, 104, (v) => asNumber(v, 'muf_1500_hz')) ?? 0
 	};
 }
 
