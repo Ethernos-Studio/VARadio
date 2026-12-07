@@ -1,0 +1,142 @@
+/**
+ * A CW decoder, so that hearing a signal becomes reading it.
+ *
+ * Morse is the one mode where the machine can check your work: the signal is
+ * either on or off, and the spacing is the message. This watches the
+ * demodulated audio, decides when a carrier is present, measures how long it
+ * lasted relative to the current dot length, and prints the letter.
+ *
+ * It is deliberately not clever. There is no band-pass filter and no automatic
+ * threshold learning beyond a running noise floor, because a decoder that
+ * guesses hides exactly the mistakes an operator needs to see.
+ */
+
+const MORSE: Record<string, string> = {
+	dotdash: 'A',
+	'-dotdotdot': 'B',
+	'-dot-dot': 'C',
+	'-dotdot': 'D',
+	dot: 'E',
+	dotdotdashdot: 'F',
+	'dashdashdot': 'G',
+	'dotdotdotdot': 'H',
+	dotdot: 'I',
+	dotdashdashdash: 'J',
+	dashdotdash: 'K',
+	dotdashdotdot: 'L',
+	dashdash: 'M',
+	dashdot: 'N',
+	dashdashdash: 'O',
+	dotdashdashdot: 'P',
+	dashdashdotdash: 'Q',
+	dotdashdot: 'R',
+	dotdotdot: 'S',
+	dash: 'T',
+	dotdotdash: 'U',
+	dotdotdotdash: 'V',
+	dotdashdash: 'W',
+	dashdotdotdash: 'X',
+	dashdotdashdash: 'Y',
+	dashdashdotdot: 'Z',
+	dashdashdashdashdash: '0',
+	dotdashdashdashdash: '1',
+	dotdotdashdashdash: '2',
+	dotdotdotdashdash: '3',
+	dotdotdotdotdash: '4',
+	dotdotdotdotdot: '5',
+	dashdotdotdotdot: '6',
+	dashdashdotdotdot: '7',
+	dashdashdashdotdot: '8',
+	dashdashdashdashdot: '9',
+	dotdashdotdashdotdot: '?',
+	dashdotdotdashdot: '/',
+	dashdotdashdashdotdash: '(',
+	dashdotdashdotdash: ')'
+};
+
+/** Samples per second in the audio path. */
+const RATE = 16_000;
+
+export class CwDecoder {
+	/** Decoded text, newest last. */
+	text = '';
+	/** Current dot length in samples, adapted from what is being heard. */
+	private dot = RATE / 12;
+	private level = 0;
+	private noise = 0;
+	private keyed = false;
+	private runStart = 0;
+	private samples = 0;
+	private marks = '';
+
+	/** Forget everything, e.g. on a retune. */
+	reset(): void {
+		this.text = '';
+		this.marks = '';
+		this.keyed = false;
+		this.runStart = 0;
+		this.dot = RATE / 12;
+	}
+
+	/** Feed one block of demodulated audio. */
+	push(block: Int16Array): void {
+		let sum = 0;
+		for (let i = 0; i < block.length; i += 1) {
+			const v = block[i]!;
+			sum += v * v;
+		}
+		const rms = Math.sqrt(sum / Math.max(1, block.length));
+
+		// A noise floor that follows the quiet parts and ignores the loud ones.
+		this.noise = this.keyed ? this.noise : this.noise * 0.98 + rms * 0.02;
+		const threshold = Math.max(this.noise * 2.5, 120);
+		const on = rms > threshold;
+
+		this.samples += block.length;
+		if (on !== this.keyed) {
+			if (this.keyed) this.endMark(this.samples - this.runStart);
+			else this.endGap(this.samples - this.runStart);
+			this.runStart = this.samples;
+			this.keyed = on;
+		}
+		this.level = rms;
+	}
+
+	/** Signal level, 0..1, for a meter. */
+	get strength(): number {
+		return Math.min(1, this.level / 6000);
+	}
+
+	/** Everything decoded since the last reset. */
+	get decoded(): string {
+		return this.text;
+	}
+
+	private endMark(length: number): void {
+		// Shorter than a dot and a half is a dot; longer is a dash. The dot
+		// length tracks what is actually being sent, so a slow fist still reads.
+		const dot = length <= this.dot * 2 ? '.' : '-';
+		if (dot === '.') this.dot = this.dot * 0.9 + length * 0.1;
+		else this.dot = this.dot * 0.98 + (length / 3) * 0.02;
+		this.marks += dot;
+	}
+
+	private endGap(length: number): void {
+		// A gap of three dots is the space between letters; seven is a word.
+		if (length > this.dot * 6) {
+			this.flush();
+			this.text += ' ';
+		} else if (length > this.dot * 2) {
+			this.flush();
+		}
+		if (this.text.length > 200) this.text = this.text.slice(-200);
+	}
+
+	private flush(): void {
+		if (!this.marks) return;
+		const letter = MORSE[this.marks];
+		if (letter) this.text += letter;
+		else this.text += '¿';
+		this.marks = '';
+	}
+}

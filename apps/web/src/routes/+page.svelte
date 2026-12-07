@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import FrameLog from '../lib/components/FrameLog.svelte';
 	import Scope from '../lib/components/Scope.svelte';
+	import { CwDecoder } from '../lib/cw';
 	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
@@ -91,6 +92,8 @@
 	let utcClock = $state('--:--:--');
 	/** Centre of the band scope. Zero means "follow the dial". */
 	let viewCenter = $state(0);
+	const cw = new CwDecoder();
+	let cwText = $state('');
 	let playbackReady = $state(false);
 	let micReady = $state(false);
 	let micNote = $state('');
@@ -315,7 +318,15 @@
 				onRtt: (sample) => {
 					rttMs = Math.round(sample.rttMs);
 				},
-				onAudio: (samples) => radioAudio?.play(samples),
+				onAudio: (samples) => {
+					radioAudio?.play(samples);
+					// Decode what this operator hears, not what they send: the point
+					// is to read somebody else's fist.
+					if (mode === MODE.CW && !transmitting) {
+						cw.push(samples);
+						cwText = cw.decoded;
+					}
+				},
 				onSpectrum: (value) => {
 					spectrum = value;
 				},
@@ -723,6 +734,13 @@
 			onbandwidth={setBandwidth}
 			{bandPlan}
 		/>
+
+		{#if mode === MODE.CW}
+			<div class="passband">
+				<span class="caption">抄收</span>
+				<span class="cw-text">{cwText || '等待信号…'}</span>
+			</div>
+		{/if}
 
 		<div class="passband">
 			<span class="caption">传播</span>
@@ -1480,6 +1498,14 @@
 		font-size: 11px;
 		line-height: 1.6;
 		color: #c79a4a;
+	}
+
+	.cw-text {
+		font-family: var(--mono);
+		font-size: 13px;
+		letter-spacing: 0.1em;
+		color: var(--accent);
+		white-space: pre-wrap;
 	}
 
 	.prop {
