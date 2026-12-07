@@ -57,6 +57,9 @@ const MORSE: Record<string, string> = {
 /** Samples per second in the audio path. */
 const RATE = 16_000;
 
+/** Sidetone pitch: the note an operator turns the dial to hear. */
+const PITCH_HZ = 700;
+
 export class CwDecoder {
 	/** Decoded text, newest last. */
 	text = '';
@@ -80,17 +83,30 @@ export class CwDecoder {
 
 	/** Feed one block of demodulated audio. */
 	push(block: Int16Array): void {
-		let sum = 0;
+		// Measure the energy *in the note*, not across the band.
+		//
+		// Broadband RMS cannot tell a CW carrier from speech: a voice has plenty
+		// of energy at seven hundred hertz, it just is not steady there. Feeding
+		// the beacon's audio to a broadband detector produced marks at random and
+		// a screen full of ¿. One bin of a Goertzel transform at the operator's
+		// sidetone pitch answers the question that was actually being asked —
+		// is there a steady tone here — and answers it cheaply.
+		const omega = (2 * Math.PI * PITCH_HZ) / RATE;
+		const coeff = 2 * Math.cos(omega);
+		let s1 = 0;
+		let s2 = 0;
 		for (let i = 0; i < block.length; i += 1) {
-			const v = block[i]!;
-			sum += v * v;
+			const s0 = block[i]! + coeff * s1 - s2;
+			s2 = s1;
+			s1 = s0;
 		}
-		const rms = Math.sqrt(sum / Math.max(1, block.length));
+		const power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+		const tone = (2 * Math.sqrt(Math.max(0, power))) / Math.max(1, block.length);
 
 		// A noise floor that follows the quiet parts and ignores the loud ones.
-		this.noise = this.keyed ? this.noise : this.noise * 0.98 + rms * 0.02;
-		const threshold = Math.max(this.noise * 2.5, 120);
-		const on = rms > threshold;
+		this.noise = this.keyed ? this.noise : this.noise * 0.98 + tone * 0.02;
+		const threshold = Math.max(this.noise * 3.0, 200);
+		const on = tone > threshold;
 
 		this.samples += block.length;
 		if (on !== this.keyed) {
@@ -99,7 +115,7 @@ export class CwDecoder {
 			this.runStart = this.samples;
 			this.keyed = on;
 		}
-		this.level = rms;
+		this.level = tone;
 	}
 
 	/** Signal level, 0..1, for a meter. */
@@ -134,6 +150,11 @@ export class CwDecoder {
 
 	private flush(): void {
 		if (!this.marks) return;
+		// Longer than the longest real character is noise, not a character.
+		if (this.marks.length > 7) {
+			this.marks = '';
+			return;
+		}
 		const letter = MORSE[this.marks];
 		if (letter) this.text += letter;
 		else this.text += '¿';
