@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { Spectrum } from '../varp/index';
 
 	let {
@@ -319,23 +320,35 @@
 
 	$effect(() => {
 		// Scrolling the waterfall is tied to *new data arriving*, and to nothing
-		// else. Putting the cursor position in this dependency list made every
-		// pointer move advance the waterfall by a row, so the display flowed
-		// faster the more the mouse was moved — which is not a rendering
-		// optimisation, it is the history of the band being rewritten.
-		void spectrum;
-		drawRuler();
-		drawSpectrum();
-		drawWaterfallRow();
+		// else.
+		//
+		// `untrack` is not a micro-optimisation here, it is the fix. An effect
+		// tracks every reactive read made while it runs, including reads made
+		// inside the functions it calls — and `drawSpectrum` reads the cursor
+		// position to draw the crosshair. Without untrack the cursor was a
+		// dependency of the waterfall again, one call deeper than before, and
+		// moving the mouse still rewrote the band's history.
+		const data = spectrum;
+		untrack(() => {
+			void data;
+			drawRuler();
+			drawSpectrum();
+			drawWaterfallRow();
+		});
 	});
 
 	$effect(() => {
 		// Overlays only: the cursor, and the passband following the dial. These
 		// redraw the spectrum and must never touch the waterfall.
-		void hoverHz;
-		void freqHz;
-		void bandwidthHz;
-		drawSpectrum();
+		const cursor = hoverHz;
+		const dial = freqHz;
+		const width = bandwidthHz;
+		untrack(() => {
+			void cursor;
+			void dial;
+			void width;
+			drawSpectrum();
+		});
 	});
 
 	function hzFromEvent(event: PointerEvent): number | null {		const canvas = spectrumCanvas ?? waterfallCanvas;

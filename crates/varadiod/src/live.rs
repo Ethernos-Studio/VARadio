@@ -41,7 +41,8 @@ struct Inner {
     shard: Shard,
     links: HashMap<StationId, Link>,
     ticks: u64,
-    beacon: Beacon,
+    /// The band's resident stations, in band order.
+    beacons: Vec<Beacon>,
 }
 
 /// A house station that keeps the band from being empty.
@@ -60,16 +61,36 @@ struct Beacon {
     position: usize,
 }
 
-/// Silence inserted between passes of the beacon recording, in seconds.
+/// Silence inserted between passes of a station's recording, in seconds.
 const BEACON_GAP_SECONDS: u32 = 3;
 
+/// The stations the band arrives populated with.
+///
+/// One signal on an empty band is a test fixture, not a band. Three stations at
+/// three strengths across forty metres is what an operator actually tunes
+/// across: a strong local, a mid-distance, and something weak enough that you
+/// have to work at it. They all play the same recording — you can only ever
+/// hear one, because they are twelve kilohertz apart and the channel filter is
+/// two — but they are at different places, powers and points in the loop.
+///
+/// callsign, latitude, longitude, frequency, watts, offset into the recording
+const HOUSE_STATIONS: [(&str, f32, f32, u64, u32, f64); 3] = [
+    ("Q1VAR", 35.68, 139.69, 7_050_000, 100, 0.0),
+    ("Q1DXC", 43.06, 141.35, 7_062_000, 25, 8.0),
+    ("Q1BPM", 37.57, 126.98, 7_042_000, 5, 15.5),
+];
+
 impl Beacon {
-    fn new(station: StationId, audio: Option<Arc<Vec<i16>>>) -> Self {
+    fn new(station: StationId, audio: Option<Arc<Vec<i16>>>, start_s: f64) -> Self {
+        let position = audio
+            .as_ref()
+            .map(|a| ((start_s * f64::from(dsp::SAMPLE_RATE)) as usize) % a.len().max(1))
+            .unwrap_or(0);
         Self {
             station,
             phase: 0.0,
             audio,
-            position: 0,
+            position,
         }
     }
 
@@ -119,26 +140,27 @@ impl Live {
     /// instead of a tone, looping it with a pause between passes.
     pub fn with_beacon_audio(seed: u64, audio: Option<Arc<Vec<i16>>>) -> Arc<Live> {
         let mut shard = Shard::new(seed);
-        let station = shard.add_station("Q1VAR");
-        if let Some(beacon) = shard.station_mut(station) {
-            beacon.position = prop::GeoPoint::new(35.68, 139.69);
-            beacon.rig.apply(&varp::RigSet {
-                rx_freq_hz: Some(7_050_000),
-                mode: Some(varp::Mode::Lsb),
-                // A hundred watts and a dipole: an ordinary station, and enough
-                // that the thing an operator hears is the audio path rather
-                // than a noise floor with speech somewhere inside it.
-                power_w: Some(100),
-                filter_bw_hz: Some(2400),
-                ..varp::RigSet::default()
-            });
+        let mut beacons = Vec::with_capacity(HOUSE_STATIONS.len());
+        for (callsign, lat, lon, freq, power, start_s) in HOUSE_STATIONS {
+            let station = shard.add_station(callsign);
+            if let Some(house) = shard.station_mut(station) {
+                house.position = prop::GeoPoint::new(lat, lon);
+                house.rig.apply(&varp::RigSet {
+                    rx_freq_hz: Some(freq),
+                    mode: Some(varp::Mode::Lsb),
+                    power_w: Some(power),
+                    filter_bw_hz: Some(2400),
+                    ..varp::RigSet::default()
+                });
+            }
+            beacons.push(Beacon::new(station, audio.clone(), start_s));
         }
         Arc::new(Live {
             inner: Mutex::new(Inner {
                 shard,
                 links: HashMap::new(),
                 ticks: 0,
-                beacon: Beacon::new(station, audio),
+                beacons,
             }),
         })
     }
@@ -206,7 +228,7 @@ impl Live {
             shard,
             links,
             ticks,
-            beacon,
+            beacons,
         } = &mut *guard;
         *ticks += 1;
         let tick_index = *ticks;
@@ -221,16 +243,18 @@ impl Live {
             .unwrap_or(12.0);
         shard.set_utc_hour(utc_hour);
 
-        // Key the house station before the shard runs, so it is just another
-        // transmitter as far as the mixer is concerned. It stays keyed: the
+        // Key the house stations before the shard runs, so they are just other
+        // transmitters as far as the mixer is concerned. They stay keyed: each
         // recording carries its own pauses, and a keyed transmitter with a
         // silent envelope radiates nothing.
-        let block = beacon.block();
-        if let Some(station) = shard.station_mut(beacon.station) {
-            if !station.ptt {
-                station.set_ptt(true);
+        for beacon in beacons.iter_mut() {
+            let block = beacon.block();
+            if let Some(station) = shard.station_mut(beacon.station) {
+                if !station.ptt {
+                    station.set_ptt(true);
+                }
+                station.push_mic(&block);
             }
-            station.push_mic(&block);
         }
 
         let outputs = shard.tick();

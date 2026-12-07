@@ -465,19 +465,19 @@
 
 	/**
 	 * Drag tuning: the marker follows the pointer one-to-one while the button is
-	 * held, and the band slides only when the marker reaches its edge — so the
-	 * signal you grabbed stays under the pointer instead of snapping to the
-	 * middle of the screen.
+	 * held, and stops at the edge of the display.
+	 *
+	 * Not "the display follows the marker". A panadapter whose band slides while
+	 * you drag cannot be aimed with: the signal you grabbed moves out from under
+	 * the pointer. The dial is bounded by what is on screen, which is what SDR++
+	 * does and what the rule for this display has been from the start.
 	 */
 	function tuneDrag(hz: number) {
-		const clamped = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, Math.round(hz)));
 		const centre = viewCenter || freq;
-		const edge = viewSpan() * 0.45;
-		setDial(clamped);
-		// Slide by exactly the overflow, not by a page: during a drag a jump
-		// would break the one-to-one link between pointer and marker.
-		if (clamped - centre > edge) setViewCenter(clamped - edge);
-		else if (centre - clamped > edge) setViewCenter(clamped + edge);
+		const span = viewSpan();
+		const low = centre - span / 2;
+		const high = centre + span / 2;
+		setDial(Math.max(low, Math.min(high, hz)));
 	}
 
 	function setViewCenter(hz: number) {
