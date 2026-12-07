@@ -6,6 +6,7 @@
 		freqHz,
 		bandwidthHz,
 		ontune,
+		ontunedrag,
 		onstep,
 		onbandwidth
 	}: {
@@ -13,6 +14,7 @@
 		freqHz: number;
 		bandwidthHz: number;
 		ontune: (hz: number) => void;
+		ontunedrag: (hz: number) => void;
 		onstep: (deltaHz: number) => void;
 		onbandwidth: (hz: number) => void;
 	} = $props();
@@ -28,6 +30,11 @@
 	let hoverHz = $state<number | null>(null);
 	/** Which passband edge is being dragged, if any. */
 	let edgeDrag = $state<'low' | 'high' | null>(null);
+	/** Tuning by dragging: the marker follows the pointer, the band does not. */
+	let tuning = $state(false);
+	let dragStartX = 0;
+	let dragStartHz = 0;
+	let lastMoveAt = 0;
 
 	function span(): number {
 		return spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
@@ -333,24 +340,50 @@
 			}
 		}
 		const hz = hzFromEvent(event);
-		if (hz !== null) ontune(hz);
+		if (hz !== null) {
+			ontune(hz);
+			// From here the pointer is the dial: every pixel it moves moves the
+			// tuned frequency by the same amount the pixel is worth. A jump per
+			// click is not tuning, it is a selection.
+			tuning = true;
+			dragStartX = event.clientX;
+			dragStartHz = hz;
+			spectrumCanvas?.setPointerCapture?.(event.pointerId);
+		}
 	}
 
 	function onPointerMove(event: PointerEvent) {
 		hoverHz = hzFromEvent(event);
-		if (!edgeDrag) return;
-		const hz = hzFromEvent(event);
-		if (hz === null) return;
-		// Symmetric about the tuned frequency, in 100 Hz steps, clamped to what
-		// the SSB channel filter can actually be.
-		const half = Math.abs(hz - freqHz);
-		const wanted = Math.round((half * 2) / 100) * 100;
-		onbandwidth(Math.max(1000, Math.min(3000, wanted)));
+
+		if (edgeDrag) {
+			const hz = hzFromEvent(event);
+			if (hz === null) return;
+			// Symmetric about the tuned frequency, in 100 Hz steps, clamped to
+			// what the SSB channel filter can actually be.
+			const half = Math.abs(hz - freqHz);
+			const wanted = Math.round((half * 2) / 100) * 100;
+			onbandwidth(Math.max(1000, Math.min(3000, wanted)));
+			return;
+		}
+
+		if (!tuning || !spectrum || !spectrumCanvas) return;
+		// 60 updates a second is smoother than the eye and far below the rate a
+		// pointer reports; without this a fast drag floods the socket.
+		const now = performance.now();
+		if (now - lastMoveAt < 16) return;
+		lastMoveAt = now;
+
+		const rect = spectrumCanvas.getBoundingClientRect();
+		const dx = event.clientX - dragStartX;
+		ontunedrag(dragStartHz + (dx / rect.width) * span());
 	}
 
 	function onPointerUp(event: PointerEvent) {
 		if (edgeDrag) {
 			edgeDrag = null;
+		}
+		if (tuning) {
+			tuning = false;
 			spectrumCanvas?.releasePointerCapture?.(event.pointerId);
 		}
 	}
@@ -370,6 +403,7 @@
 
 <div
 	class="scope"
+	class:tuning
 	role="slider"
 	tabindex="0"
 	aria-label="频谱与瀑布"
@@ -412,6 +446,10 @@
 
 	.scope:focus-visible {
 		outline: 2px solid var(--accent-dim);
+	}
+
+	.scope.tuning {
+		cursor: grabbing;
 	}
 
 	canvas {

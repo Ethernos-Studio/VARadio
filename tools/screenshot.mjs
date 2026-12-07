@@ -146,8 +146,29 @@ async function main() {
 		}
 		await sleep(Number(process.env.SHOT_AFTER_CLICK_MS ?? 2500));
 	}
-	if (process.env.SHOT_EVAL) {
-		const result = await cdp.send('Runtime.evaluate', {
+	// Optional: press, move in steps, release. The only way to tell a drag from
+	// a click from the outside.
+	if (process.env.SHOT_DRAG) {
+		const [x1, y1, x2, y2] = process.env.SHOT_DRAG.split(',').map(Number);
+		await cdp.send('Input.dispatchMouseEvent', {
+			type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1
+		});
+		const steps = 12;
+		for (let i = 1; i <= steps; i += 1) {
+			await cdp.send('Input.dispatchMouseEvent', {
+				type: 'mouseMoved',
+				x: x1 + ((x2 - x1) * i) / steps,
+				y: y1 + ((y2 - y1) * i) / steps,
+				button: 'left',
+				buttons: 1
+			});
+			await sleep(25);
+		}
+		await cdp.send('Input.dispatchMouseEvent', {
+			type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1
+		});
+		await sleep(400);
+	}	if (process.env.SHOT_EVAL) {		const result = await cdp.send('Runtime.evaluate', {
 			expression: process.env.SHOT_EVAL,
 			returnByValue: true,
 			awaitPromise: true

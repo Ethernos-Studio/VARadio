@@ -344,6 +344,21 @@
 		if (Math.abs(next - centre) > span * 0.4) setViewCenter(next);
 	}
 
+	/**
+	 * Drag tuning: the marker follows the pointer one-to-one while the button is
+	 * held, and the band slides only when the marker reaches its edge — so the
+	 * signal you grabbed stays under the pointer instead of snapping to the
+	 * middle of the screen.
+	 */
+	function tuneDrag(hz: number) {
+		tune(hz);
+		const span = spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
+		const edge = span * 0.45;
+		const centre = viewCenter || freq;
+		if (hz - centre > edge) setViewCenter(hz - edge);
+		else if (centre - hz > edge) setViewCenter(hz + edge);
+	}
+
 	function setViewCenter(hz: number) {
 		viewCenter = hz;
 		pushRig({ spectrumCenterHz: hz });
@@ -561,6 +576,7 @@
 			freqHz={freq}
 			bandwidthHz={bandwidth}
 			ontune={tune}
+			ontunedrag={tuneDrag}
 			onstep={stepBy}
 			onbandwidth={setBandwidth}
 		/>
