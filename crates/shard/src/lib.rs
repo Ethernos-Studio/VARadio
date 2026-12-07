@@ -263,6 +263,8 @@ pub struct Shard {
     next_id: StationId,
     rng: Rng,
     ticks: u64,
+    /// Solar flux and the hour: between them, which bands are open.
+    ionosphere: prop::Ionosphere,
 }
 
 impl Shard {
@@ -271,6 +273,7 @@ impl Shard {
         Self {
             stations: HashMap::new(),
             next_id: 1,
+            ionosphere: prop::Ionosphere::default(),
             rng: Rng::new(seed),
             ticks: 0,
         }
@@ -289,6 +292,19 @@ impl Shard {
     /// Whether the shard is empty.
     pub fn is_empty(&self) -> bool {
         self.stations.is_empty()
+    }
+
+    /// Set the hour the ionosphere thinks it is, in UTC.
+    ///
+    /// Without this the model is frozen at the hour it was built with, and
+    /// every band behaves identically at noon and at midnight.
+    pub fn set_utc_hour(&mut self, hour: f32) {
+        self.ionosphere.utc_hour = hour.rem_euclid(24.0);
+    }
+
+    /// The ionosphere in use, for reporting what a band is doing.
+    pub fn ionosphere(&self) -> prop::Ionosphere {
+        self.ionosphere
     }
 
     /// Add a station and return its id.
@@ -392,6 +408,7 @@ impl Shard {
                     listen_position,
                     listen_antenna,
                     listen_hz as f32,
+                    &self.ionosphere,
                 );
 
                 // Front-end and filter selectivity, applied to the estimate.
@@ -537,6 +554,7 @@ impl Shard {
                     listener.position,
                     listener.antenna,
                     centre as f32,
+                    &self.ionosphere,
                 );
                 let selectivity = crate::selectivity_db(offset, transmitter.rig.filter_bw_hz);
                 let level = link.rx_power_dbm + selectivity;

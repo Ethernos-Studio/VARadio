@@ -176,6 +176,15 @@ impl Live {
         inner.shard.station_mut(station).map(f)
     }
 
+    /// The ionosphere in use, for reporting.
+    pub fn ionosphere(&self) -> prop::Ionosphere {
+        self.inner
+            .lock()
+            .expect("live lock poisoned")
+            .shard
+            .ionosphere()
+    }
+
     /// Number of stations on the band.
     pub fn count(&self) -> usize {
         self.inner.lock().expect("live lock poisoned").shard.len()
@@ -202,6 +211,15 @@ impl Live {
         *ticks += 1;
         let tick_index = *ticks;
         let sim_time_us = now_us();
+
+        // The ionosphere runs on real time. Without this the model is frozen at
+        // whatever hour it was built with, and every band works the same way at
+        // noon and at midnight.
+        let utc_hour = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| (d.as_secs() % 86_400) as f32 / 3_600.0)
+            .unwrap_or(12.0);
+        shard.set_utc_hour(utc_hour);
 
         // Key the house station before the shard runs, so it is just another
         // transmitter as far as the mixer is concerned. It stays keyed: the

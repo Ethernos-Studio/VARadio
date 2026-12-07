@@ -51,6 +51,10 @@ struct Health {
     /// 50 means the simulation is keeping real time.
     ticks: u64,
     tick_rate: f64,
+    /// Hour the ionosphere thinks it is, in UTC.
+    utc_hour: f32,
+    /// Solar flux index driving the F layer.
+    sfi: f32,
 }
 
 async fn healthz(State(app): State<AppState>) -> Json<Health> {
@@ -66,6 +70,8 @@ async fn healthz(State(app): State<AppState>) -> Json<Health> {
         stations: app.live.count(),
         sample_rate: dsp::SAMPLE_RATE,
         ticks,
+        utc_hour: app.live.ionosphere().utc_hour,
+        sfi: app.live.ionosphere().sfi,
         tick_rate: if uptime == 0 {
             0.0
         } else {

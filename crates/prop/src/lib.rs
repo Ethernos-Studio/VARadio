@@ -102,6 +102,11 @@ pub const EXTERNAL_NOISE_DB: f32 = 10.0;
 /// A one-hop F2 path is not free space between two ground antennas. Treating
 /// it as free space plus a fixed 20 dB is the standard rough rule, and it is
 /// what keeps a 100 W station at 500 km around S9 instead of S9+40.
+pub mod ionosphere;
+
+pub use ionosphere::{Ionosphere, Path};
+
+/// The M1 skywave allowance, kept so the old tests still describe the old model.
 pub const SKYWAVE_EXCESS_DB: f32 = 20.0;
 
 /// Free-space path loss between two isotropic antennas.
@@ -150,6 +155,17 @@ pub struct Link {
     pub rx_power_dbm: f32,
     /// Propagation delay in milliseconds (speed of light over the great circle).
     pub delay_ms: f32,
+    /// Whether the ionosphere supports this path at all.
+    ///
+    /// A closed path is not a weak one: there is no signal, and no amount of
+    /// transmitter power produces one.
+    pub open: bool,
+    /// Highest usable frequency for the path, hertz.
+    pub muf_hz: f32,
+    /// Daylight absorption in the D layer, decibels.
+    pub absorption_db: f32,
+    /// Number of ionospheric hops.
+    pub hops: u8,
 }
 
 /// Strongest signal a receiver front end can take before it compresses.
@@ -162,6 +178,25 @@ pub struct Link {
 /// hearing nothing but clipping.
 pub const MAX_RX_DBM: f32 = -20.0;
 
+/// Longest distance at which a ground wave is worth anything at HF.
+///
+/// Without this, the skywave model leaves a hole: inside the skip zone the
+/// ionosphere returns nothing, so two operators in the same city would be
+/// unable to hear each other — which is both wrong and the one case a training
+/// radio has to get right.
+pub const GROUND_WAVE_MAX_KM: f32 = 300.0;
+
+/// Extra loss a ground wave suffers over free space, decibels.
+///
+/// Ground wave is the surface-travelling component: it works at short range,
+/// it works in daylight, and it dies quickly as both frequency and distance
+/// rise. The fit is deliberately blunt — it captures the shape, not a Sommerfeld
+/// solution over a conductivity map.
+pub fn ground_wave_excess_db(freq_hz: f32, distance_km: f32) -> f32 {
+    let freq_mhz = (freq_hz / 1.0e6).max(0.1);
+    freq_mhz.powf(0.4) * (distance_km / 10.0).max(1.0).powf(0.6)
+}
+
 /// Evaluate the path between two stations.
 pub fn link(
     tx: GeoPoint,
@@ -170,11 +205,29 @@ pub fn link(
     rx: GeoPoint,
     rx_antenna: Antenna,
     freq_hz: f32,
+    ionosphere: &Ionosphere,
 ) -> Link {
     let distance_km = tx.distance_km(rx).max(0.05);
     let freq_mhz = freq_hz / 1.0e6;
 
-    let path_loss_db = free_space_loss_db(freq_mhz, distance_km) + SKYWAVE_EXCESS_DB;
+    // The ionosphere that matters is the one halfway along the path.
+    let mid_lat = (tx.lat + rx.lat) / 2.0;
+    let mid_lon = (tx.lon + rx.lon) / 2.0;
+    let path = ionosphere.evaluate(distance_km, freq_hz, mid_lat, mid_lon);
+
+    // Two ways to get there. The ionosphere is the long one; the ground wave is
+    // the short one, and it is the only one that works inside the skip zone.
+    let skywave_db = ionosphere.skywave_loss_db(distance_km, freq_hz, mid_lat, mid_lon);
+    let ground_db = ground_wave_excess_db(freq_hz, distance_km);
+    let ground_viable = distance_km <= GROUND_WAVE_MAX_KM;
+    let excess_db = if ground_viable {
+        skywave_db.min(ground_db)
+    } else {
+        skywave_db
+    };
+    let open = path.open || ground_viable;
+
+    let path_loss_db = free_space_loss_db(freq_mhz, distance_km) + excess_db;
 
     let eirp_dbm = watts_to_dbm(tx_power_w) + tx_antenna.gain_dbi;
     let rx_power_dbm = (eirp_dbm - path_loss_db + rx_antenna.gain_dbi).min(MAX_RX_DBM);
@@ -187,6 +240,10 @@ pub fn link(
         distance_km,
         rx_power_dbm,
         delay_ms,
+        open,
+        muf_hz: path.muf_hz,
+        absorption_db: path.absorption_db,
+        hops: path.hops,
     }
 }
 
@@ -255,6 +312,7 @@ mod tests {
             nanjing,
             Antenna::DIPOLE,
             7_030_000.0,
+            &Ionosphere::default(),
         );
         assert!(
             l.distance_km > 200.0 && l.distance_km < 300.0,
@@ -274,8 +332,25 @@ mod tests {
     fn doubling_power_buys_three_decibels() {
         let a = GeoPoint::new(0.0, 0.0);
         let b = GeoPoint::new(0.0, 10.0);
-        let low = link(a, Antenna::DIPOLE, 50.0, b, Antenna::DIPOLE, 14_000_000.0);
-        let high = link(a, Antenna::DIPOLE, 100.0, b, Antenna::DIPOLE, 14_000_000.0);
+        let iono = Ionosphere::default();
+        let low = link(
+            a,
+            Antenna::DIPOLE,
+            50.0,
+            b,
+            Antenna::DIPOLE,
+            14_000_000.0,
+            &iono,
+        );
+        let high = link(
+            a,
+            Antenna::DIPOLE,
+            100.0,
+            b,
+            Antenna::DIPOLE,
+            14_000_000.0,
+            &iono,
+        );
         assert!((high.rx_power_dbm - low.rx_power_dbm - 3.01).abs() < 0.05);
     }
 }
