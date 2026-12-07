@@ -183,7 +183,7 @@ impl Mode {
 
     /// Whether the simulation can actually demodulate this mode today.
     pub const fn is_implemented(self) -> bool {
-        matches!(self, Mode::Usb | Mode::Lsb)
+        matches!(self, Mode::Usb | Mode::Lsb | Mode::Cw)
     }
 
     /// Default IF bandwidth in hertz for this mode.

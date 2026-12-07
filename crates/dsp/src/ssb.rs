@@ -139,6 +139,14 @@ pub struct SsbDemodulator {
     channel_i: Fir,
     channel_q: Fir,
     bandwidth_hz: u32,
+    /// AC coupling state.
+    ///
+    /// No audio amplifier passes DC. Without this a CW carrier tuned exactly on
+    /// frequency is heard as a constant offset rather than the silence an
+    /// operator expects at zero beat, and any residual offset in the mixer
+    /// would ride along with the speech.
+    dc_prev: f32,
+    dc_state: f32,
 }
 
 /// Widest IF bandwidth the demodulator can be asked for.
@@ -150,6 +158,8 @@ impl SsbDemodulator {
         let mut this = Self {
             channel_i: Fir::new(vec![0.0]),
             channel_q: Fir::new(vec![0.0]),
+            dc_prev: 0.0,
+            dc_state: 0.0,
             bandwidth_hz: 0,
         };
         this.set_bandwidth(bandwidth_hz);
@@ -185,6 +195,8 @@ impl SsbDemodulator {
     pub fn reset(&mut self) {
         self.channel_i.reset();
         self.channel_q.reset();
+        self.dc_prev = 0.0;
+        self.dc_state = 0.0;
     }
 
     /// Demodulate a block.
@@ -200,7 +212,11 @@ impl SsbDemodulator {
             let q = self.channel_q.process(sample.im);
             power += i * i + q * q;
             // A product detector: the real part of the filtered envelope.
-            *out = i;
+            // A product detector, then the audio stage's coupling capacitor.
+            let r = 0.992_14_f32;
+            self.dc_state = i - self.dc_prev + r * self.dc_state;
+            self.dc_prev = i;
+            *out = self.dc_state;
         }
         if input.is_empty() {
             0.0

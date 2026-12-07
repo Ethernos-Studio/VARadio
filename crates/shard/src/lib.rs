@@ -46,6 +46,24 @@ pub const SPECTRUM_BINS: usize = 256;
 /// Width of the band scope, in hertz.
 pub const SPECTRUM_SPAN_HZ: f64 = 60_000.0;
 
+/// How much a CW receiver's filter attenuates an offset, in decibels.
+///
+/// A CW receiver has no sideband to reject: the note you hear is the beat
+/// between the incoming carrier and your own oscillator, so the filter sits on
+/// one side of the dial covering zero up to the bandwidth. Tuning seven hundred
+/// hertz away is therefore the *correct* place to be, not an error, and the
+/// symmetric model used for SSB would attenuate it by thirty decibels and make
+/// CW unusable.
+pub fn cw_selectivity_db(offset_hz: f64, bandwidth: u32) -> f32 {
+    let edge = f64::from(bandwidth.max(100));
+    let ratio = offset_hz.abs() / edge;
+    if ratio <= 1.0 {
+        0.0
+    } else {
+        (-20.0 * ratio.log10()).max(-60.0) as f32
+    }
+}
+
 /// Receiver gain applied between the demodulator and the AGC, as a linear
 /// amplitude.
 ///
@@ -160,6 +178,8 @@ pub struct Station {
     pub last_snr_db: f32,
 
     tx_queue: VecDeque<f32>,
+    /// CW keying envelope, 0 for up and 1 for down, shaped at the edges.
+    key: f32,
     modulator: SsbModulator,
     demodulator: SsbDemodulator,
     agc: Agc,
@@ -190,6 +210,7 @@ impl Station {
             last_snr_db: 0.0,
             rig,
             tx_queue: VecDeque::with_capacity(TX_BUFFER_SAMPLES),
+            key: 0.0,
             modulator,
             demodulator,
             agc,
@@ -235,6 +256,26 @@ impl Station {
         for sample in block.iter_mut() {
             *sample = self.tx_queue.pop_front().unwrap_or(0.0);
         }
+    }
+
+    /// Advance the CW keying envelope by one block and return it.
+    ///
+    /// The key is not a switch. Switching a carrier on and off at full amplitude
+    /// puts a step into the spectrum, which is heard as a click on every dot and
+    /// is the reason real transmitters shape the edges over a few milliseconds.
+    /// Five milliseconds is the usual figure and it is what this uses.
+    fn key_envelope(&mut self) -> f32 {
+        let target = if self.ptt { 1.0 } else { 0.0 };
+        let step = 1.0 / (0.005 * SAMPLE_RATE as f32);
+        // `out` is unused; the envelope is returned, not accumulated here.
+        for _ in 0..BLOCK {
+            if self.key < target {
+                self.key = (self.key + step).min(target);
+            } else if self.key > target {
+                self.key = (self.key - step).max(target);
+            }
+        }
+        self.key
     }
 
     /// Bring the DSP chain in line with the rig before the next block.
@@ -356,8 +397,20 @@ impl Shard {
             station.fill_tx_block(&mut audio);
 
             let mut samples = vec![Complex::ZERO; BLOCK];
-            station.modulator.set_upper(station.rig.mode == Mode::Usb);
-            station.modulator.process(&audio, &mut samples);
+            if station.rig.mode == Mode::Cw {
+                // Continuous wave: a carrier that is switched on and off, with
+                // no modulation at all. The receiver hears the *beat* between
+                // this carrier and its own local oscillator — which is why CW is
+                // heard as a note at an offset and is silent exactly on
+                // frequency. That falls out of the mixer; all this has to do is
+                // put a carrier on the air.
+                for sample in samples.iter_mut() {
+                    *sample = Complex::new(station.key_envelope(), 0.0);
+                }
+            } else {
+                station.modulator.set_upper(station.rig.mode == Mode::Usb);
+                station.modulator.process(&audio, &mut samples);
+            }
 
             for sample in &samples {
                 let magnitude = sample.norm();
@@ -412,7 +465,11 @@ impl Shard {
                 );
 
                 // Front-end and filter selectivity, applied to the estimate.
-                let selectivity = crate::selectivity_db(delta, bandwidth);
+                let selectivity = if station.rig.mode == Mode::Cw {
+                    crate::cw_selectivity_db(delta, bandwidth)
+                } else {
+                    crate::selectivity_db(delta, bandwidth)
+                };
                 // QSB: the same path, a moment later, is a different strength.
                 // Multipath on a drifting layer, not noise, and different for
                 // every pair of stations because the paths are different.
@@ -875,6 +932,82 @@ mod tests {
         );
     }
 
+    /// CW is heard as the beat between the carrier and the receiver's own
+    /// oscillator, so it sounds like a note at an offset and like nothing at
+    /// all when the dial is exactly on the carrier.
+    #[test]
+    fn cw_is_a_beat_note_off_frequency_and_silent_on_it() {
+        let mut shard = Shard::new(41);
+        let tx = shard.add_station("Q1CW");
+        let on = shard.add_station("Q1ON");
+        let off = shard.add_station("Q1OFF");
+        for id in [tx, on, off] {
+            shard.station_mut(id).unwrap().position = GeoPoint::new(35.68, 139.69);
+        }
+        {
+            let station = shard.station_mut(tx).unwrap();
+            station.set_ptt(true);
+            station.rig.apply(&varp::RigSet {
+                rx_freq_hz: Some(7_050_000),
+                mode: Some(Mode::Cw),
+                power_w: Some(100),
+                filter_bw_hz: Some(500),
+                ..varp::RigSet::default()
+            });
+        }
+        {
+            let station = shard.station_mut(on).unwrap();
+            station.rig.apply(&varp::RigSet {
+                rx_freq_hz: Some(7_050_000),
+                mode: Some(Mode::Cw),
+                filter_bw_hz: Some(500),
+                ..varp::RigSet::default()
+            });
+        }
+        {
+            let station = shard.station_mut(off).unwrap();
+            station.rig.apply(&varp::RigSet {
+                rx_freq_hz: Some(7_050_700),
+                mode: Some(Mode::Cw),
+                filter_bw_hz: Some(500),
+                ..varp::RigSet::default()
+            });
+        }
+
+        let mut on_audio = Vec::new();
+        let mut off_audio = Vec::new();
+        for tick in 0..160 {
+            let outputs = shard.tick();
+            // Skip the first fifth of a second: the receiver''s coupling
+            // capacitor is still settling and the key envelope is still ramping.
+            if tick < 10 {
+                continue;
+            }
+            for out in &outputs {
+                if out.station == on {
+                    on_audio.extend_from_slice(&out.audio);
+                }
+                if out.station == off {
+                    off_audio.extend_from_slice(&out.audio);
+                }
+            }
+        }
+
+        let rms = |samples: &[i16]| {
+            let sum: f64 = samples.iter().map(|s| f64::from(*s) * f64::from(*s)).sum();
+            (sum / samples.len() as f64).sqrt()
+        };
+        let on_level = rms(&on_audio);
+        let off_level = rms(&off_audio);
+        let off_tone = goertzel_power(&off_audio, 700.0);
+
+        assert!(
+            off_level > on_level * 4.0,
+            "the beat note was not louder than zero beat: {off_level:.0} against {on_level:.0}"
+        );
+        assert!(off_tone > 1.0e6, "no note at 700 Hz, power {off_tone:.0}");
+        // At zero beat all that is left is the receiver's own noise.`r`n        assert!(on_level < 1200.0, "zero beat was not quiet: {on_level:.0}");
+    }
     /// A carrier that holds a constant level is a signal from nowhere.
     ///
     /// This drives the real chain — modulator, mixer, channel filter, demod —
