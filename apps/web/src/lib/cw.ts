@@ -57,8 +57,13 @@ const MORSE: Record<string, string> = {
 /** Samples per second in the audio path. */
 const RATE = 16_000;
 
-/** Sidetone pitch: the note an operator turns the dial to hear. */
-const PITCH_HZ = 700;
+/**
+ * Audio frequencies the decoder listens to.
+ *
+ * The operator's offset decides the pitch of the note, so the decoder sweeps the
+ * range a CW filter can pass rather than assuming one value.
+ */
+const BINS = Array.from({ length: 13 }, (_, i) => 350 + i * 50);
 
 export class CwDecoder {
 	/** Decoded text, newest last. */
@@ -86,28 +91,34 @@ export class CwDecoder {
 		// Measure the energy *in the note*, not across the band.
 		//
 		// Broadband RMS cannot tell a CW carrier from speech: a voice has plenty
-		// of energy at seven hundred hertz, it just is not steady there. Feeding
-		// the beacon's audio to a broadband detector produced marks at random and
-		// a screen full of ¿. One bin of a Goertzel transform at the operator's
-		// sidetone pitch answers the question that was actually being asked —
-		// is there a steady tone here — and answers it cheaply.
-		const omega = (2 * Math.PI * PITCH_HZ) / RATE;
-		const coeff = 2 * Math.cos(omega);
-		let s1 = 0;
-		let s2 = 0;
-		for (let i = 0; i < block.length; i += 1) {
-			const s0 = block[i]! + coeff * s1 - s2;
-			s2 = s1;
-			s1 = s0;
+		// of energy at any given audio frequency, it just is not steady there.
+		// Feeding the beacon to a broadband detector produced marks at random.
+		//
+		// The note is wherever the operator's offset puts it, not wherever this
+		// code would like it to be — a fixed bin at seven hundred hertz missed
+		// every signal tuned to a different pitch. So the band the receiver can
+		// pass is swept and the strongest steady tone is taken.
+		let tone = 0;
+		for (let i = 0; i < BINS.length; i += 1) {
+			const omega = (2 * Math.PI * BINS[i]!) / RATE;
+			const coeff = 2 * Math.cos(omega);
+			let s1 = 0;
+			let s2 = 0;
+			for (let k = 0; k < block.length; k += 1) {
+				const s0 = block[k]! + coeff * s1 - s2;
+				s2 = s1;
+				s1 = s0;
+			}
+			const power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+			const level = (2 * Math.sqrt(Math.max(0, power))) / Math.max(1, block.length);
+			if (level > tone) tone = level;
 		}
-		const power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
-		const tone = (2 * Math.sqrt(Math.max(0, power))) / Math.max(1, block.length);
 
 		// A noise floor that follows the quiet parts and ignores the loud ones.
 		this.noise = this.keyed ? this.noise : this.noise * 0.98 + tone * 0.02;
-		// A high absolute floor, because the alternative is worse: a detector
-		// that opens on noise prints a wall of characters that mean nothing.
-		// Silence when unsure is the only honest default.
+		// A high absolute floor. A detector that opens on noise prints a wall of
+		// characters that mean nothing, and silence when unsure is the only
+		// honest default.
 		const threshold = Math.max(this.noise * 4.0, 900);
 		const on = tone > threshold;
 
