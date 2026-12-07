@@ -320,12 +320,29 @@
 		}
 	}
 
+	/** Move the dial without touching the display. */
+	function setDial(hz: number) {
+		const clamped = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, Math.round(hz)));
+		pushRig({ rxFreqHz: clamped, txFreqHz: clamped });
+	}
+
+	function viewSpan(): number {
+		return spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
+	}
+
 	function tune(hz: number) {
 		const clamped = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, Math.round(hz)));
-		// Clicking tunes; it deliberately does not move the display. A panadapter
-		// that slides under the cursor is impossible to aim with, because the
-		// thing you are pointing at is never where you left it.
-		pushRig({ rxFreqHz: clamped, txFreqHz: clamped });
+		// A click inside the display lands inside the display, so the view stays
+		// put — that is the whole point of a marker. But a nudge of the 1 MHz
+		// digit, or a jump from a preset, lands somewhere the operator is not
+		// looking, and a display that refuses to follow leaves them staring at a
+		// band they are no longer listening to.
+		const centre = viewCenter || freq;
+		setDial(clamped);
+		// Half a span, exactly: a click inside the display can never be further
+		// than that from its centre, so clicking never moves the band, while a
+		// nudge that lands outside it always does.
+		if (Math.abs(clamped - centre) > viewSpan() * 0.5) setViewCenter(clamped);
 	}
 
 	/**
@@ -338,10 +355,9 @@
 	 */
 	function stepBy(deltaHz: number) {
 		const next = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, freq + deltaHz));
-		pushRig({ rxFreqHz: next, txFreqHz: next });
-		const span = spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
 		const centre = viewCenter || freq;
-		if (Math.abs(next - centre) > span * 0.4) setViewCenter(next);
+		setDial(next);
+		if (Math.abs(next - centre) > viewSpan() * 0.4) setViewCenter(next);
 	}
 
 	/**
@@ -351,12 +367,14 @@
 	 * middle of the screen.
 	 */
 	function tuneDrag(hz: number) {
-		tune(hz);
-		const span = spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
-		const edge = span * 0.45;
+		const clamped = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, Math.round(hz)));
 		const centre = viewCenter || freq;
-		if (hz - centre > edge) setViewCenter(hz - edge);
-		else if (centre - hz > edge) setViewCenter(hz + edge);
+		const edge = viewSpan() * 0.45;
+		setDial(clamped);
+		// Slide by exactly the overflow, not by a page: during a drag a jump
+		// would break the one-to-one link between pointer and marker.
+		if (clamped - centre > edge) setViewCenter(clamped - edge);
+		else if (centre - clamped > edge) setViewCenter(clamped + edge);
 	}
 
 	function setViewCenter(hz: number) {
