@@ -66,19 +66,15 @@ const BEACON_GAP_SECONDS: u32 = 3;
 
 /// The stations the band arrives populated with.
 ///
-/// One signal on an empty band is a test fixture, not a band. Three stations at
-/// three strengths across forty metres is what an operator actually tunes
-/// across: a strong local, a mid-distance, and something weak enough that you
-/// have to work at it. They all play the same recording — you can only ever
-/// hear one, because they are twelve kilohertz apart and the channel filter is
-/// two — but they are at different places, powers and points in the loop.
+/// One station, on the reasoning that a recording heard through three different
+/// transmitters is still the same recording: tuning past the second one and
+/// hearing the identical voice is worse than tuning past nothing at all. A
+/// second *voice* is a job for M3, where the traffic is generated rather than
+/// replayed.
 ///
 /// callsign, latitude, longitude, frequency, watts, offset into the recording
-const HOUSE_STATIONS: [(&str, f32, f32, u64, u32, f64); 3] = [
-    ("Q1VAR", 35.68, 139.69, 7_050_000, 100, 0.0),
-    ("Q1DXC", 43.06, 141.35, 7_062_000, 25, 8.0),
-    ("Q1BPM", 37.57, 126.98, 7_042_000, 5, 15.5),
-];
+const HOUSE_STATIONS: [(&str, f32, f32, u64, u32, f64); 1] =
+    [("Q1VAR", 35.68, 139.69, 7_050_000, 100, 0.0)];
 
 impl Beacon {
     fn new(station: StationId, audio: Option<Arc<Vec<i16>>>, start_s: f64) -> Self {
