@@ -662,7 +662,7 @@
 		<span class="badge">V</span>
 		<div>
 			<h1>VARadio</h1>
-			<p>虚拟无线电空间 · M1</p>
+			<p>虚拟无线电空间 · M2</p>
 		</div>
 	</div>
 
@@ -812,7 +812,7 @@
 				<div class="segmented">
 					<button class:active={mode === MODE.LSB} onclick={() => setMode(MODE.LSB)}>LSB</button>
 					<button class:active={mode === MODE.USB} onclick={() => setMode(MODE.USB)}>USB</button>
-					<button class="disabled" disabled title="M3">CW</button>
+					<button class:active={mode === MODE.CW} onclick={() => setMode(MODE.CW)}>CW</button>
 					<button class="disabled" disabled title="M3">FM</button>
 				</div>
 			</div>
@@ -820,7 +820,7 @@
 			<div class="row">
 				<span class="caption">带宽</span>
 				<div class="segmented">
-					{#each [1800, 2400, 3000] as bw (bw)}
+					{#each (mode === MODE.CW ? [500, 800, 1200] : [1800, 2400, 3000]) as bw (bw)}
 						<button class:active={bandwidth === bw} onclick={() => setBandwidth(bw)}>
 							{bw / 1000}k
 						</button>
@@ -994,7 +994,7 @@
 </main>
 
 <footer>
-	<span>VARadio M1 · {PROTO_ID}</span>
+	<span>VARadio M2 · {PROTO_ID}</span>
 	<span>SSB · 16 kHz · {CAPABILITIES.length} 项能力已注册</span>
 </footer>
 
