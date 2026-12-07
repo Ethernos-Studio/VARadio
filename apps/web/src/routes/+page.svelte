@@ -532,6 +532,46 @@
 		pushRig({ powerW: next });
 	}
 
+	/** CW speed in words per minute. */
+	let wpm = $state(15);
+	let keyTimer: ReturnType<typeof setTimeout> | null = null;
+
+	/** One dit, in milliseconds. The Paris standard: 1200/WPM. */
+	function unitMs(): number {
+		return 1200 / Math.max(5, wpm);
+	}
+
+	/**
+	 * Key a paddle.
+	 *
+	 * The automatic keyer every operator actually uses: hold the dot paddle and
+	 * it sends a string of dots at the set speed, hold the dash paddle and it
+	 * sends dashes. The timing belongs to the keyer and not to the thumb, which
+	 * is the entire reason it exists — no hand keeps twenty words a minute, and
+	 * the characters have to be evenly spaced or nobody can copy them.
+	 */
+	function startKeying(kind: 'dit' | 'dah') {
+		stopKeying();
+		const unit = unitMs();
+		const onMs = kind === 'dit' ? unit : unit * 3;
+		const cycle = () => {
+			pttDown();
+			keyTimer = setTimeout(() => {
+				pttUp();
+				keyTimer = setTimeout(cycle, unit);
+			}, onMs);
+		};
+		cycle();
+	}
+
+	function stopKeying() {
+		if (keyTimer !== null) {
+			clearTimeout(keyTimer);
+			keyTimer = null;
+		}
+		pttUp();
+	}
+
 	function pttDown() {
 		if (connState !== 'ready' || transmitting) return;
 		transmitting = true;
@@ -890,20 +930,63 @@
 				<span class="mono value">{authResult?.callsign ?? '—'}</span>
 			</div>
 
-			<button
-				class="ptt"
-				class:live={transmitting}
-				onpointerdown={(e) => {
-					e.preventDefault();
-					pttDown();
-				}}
-				onpointerup={pttUp}
-				onpointerleave={pttUp}
-				disabled={connState !== 'ready'}
-			>
-				{transmitting ? '发射中' : '按住发射'}
-				<small>空格</small>
-			</button>
+			{#if mode === MODE.CW}
+				<div class="paddles">
+					<button
+						class="paddle"
+						class:live={transmitting}
+						onpointerdown={(e) => {
+							e.preventDefault();
+							startKeying('dit');
+						}}
+						onpointerup={stopKeying}
+						onpointerleave={stopKeying}
+						disabled={connState !== 'ready'}
+					>
+						<b>·</b><small>点</small>
+					</button>
+					<button
+						class="paddle"
+						class:live={transmitting}
+						onpointerdown={(e) => {
+							e.preventDefault();
+							startKeying('dah');
+						}}
+						onpointerup={stopKeying}
+						onpointerleave={stopKeying}
+						disabled={connState !== 'ready'}
+					>
+						<b>—</b><small>划</small>
+					</button>
+				</div>
+				<div class="row">
+					<span class="caption">速度</span>
+					<input
+						class="slider"
+						type="range"
+						min="5"
+						max="30"
+						value={wpm}
+						oninput={(e) => (wpm = Number(e.currentTarget.value))}
+					/>
+					<span class="mono value">{wpm} WPM</span>
+				</div>
+			{:else}
+				<button
+					class="ptt"
+					class:live={transmitting}
+					onpointerdown={(e) => {
+						e.preventDefault();
+						pttDown();
+					}}
+					onpointerup={pttUp}
+					onpointerleave={pttUp}
+					disabled={connState !== 'ready'}
+				>
+					{transmitting ? '发射中' : '按住发射'}
+					<small>空格</small>
+				</button>
+			{/if}
 
 			<div class="meters">
 				<div class="meter">
@@ -1544,6 +1627,39 @@
 		font-size: 12px;
 		padding: 5px 7px;
 		min-width: 0;
+	}
+
+	.paddles {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 8px;
+	}
+
+	.paddle {
+		display: flex;
+		align-items: baseline;
+		justify-content: center;
+		gap: 8px;
+		padding: 18px;
+		font-family: var(--mono);
+		font-size: 22px;
+		color: var(--accent);
+		background: var(--panel-2);
+		border: 1px solid var(--line-bright);
+		border-radius: 3px;
+		cursor: pointer;
+		touch-action: none;
+		user-select: none;
+	}
+
+	.paddle small {
+		font-size: 10px;
+		color: var(--text-faint);
+	}
+
+	.paddle.live {
+		background: var(--bad-dim);
+		border-color: var(--bad);
 	}
 
 	.mic-bar {
