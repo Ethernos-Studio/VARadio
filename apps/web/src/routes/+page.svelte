@@ -504,7 +504,14 @@
 
 <main class="layout">
 	<section class="stage">
-		<Scope {spectrum} freqHz={freq} bandwidthHz={bandwidth} ontune={tune} onstep={stepBy} />
+		<Scope
+			{spectrum}
+			freqHz={freq}
+			bandwidthHz={bandwidth}
+			ontune={tune}
+			onstep={stepBy}
+			onbandwidth={setBandwidth}
+		/>
 
 		<div class="passband">
 			<span class="caption">通带内</span>
@@ -512,12 +519,21 @@
 				<span class="quiet">只有噪声</span>
 			{:else}
 				{#each contributors as contributor (contributor.stationId)}
-					<span class="chip" class:muted={contributor.snrDbX10 < 120}>
+					{@const inPassband = Math.abs(contributor.offsetHz) * 2 <= bandwidth}
+					<span class="chip" class:muted={!inPassband}>
 						<b>{contributor.callsign}</b>
 						{modeName(contributor.mode)}
-						<span class="offset">{contributor.offsetHz >= 0 ? '+' : ''}{contributor.offsetHz} Hz</span>
-						<span class="level">{contributor.levelDbm} dBm</span>
-						<span class="snr">SNR {(contributor.snrDbX10 / 10).toFixed(0)} dB</span>
+						<span class="offset"
+							>{contributor.offsetHz >= 0 ? '+' : ''}{contributor.offsetHz} Hz</span
+						>
+						{#if inPassband}
+							<span class="level">{contributor.levelDbm} dBm</span>
+							<span class="snr">SNR {(contributor.snrDbX10 / 10).toFixed(0)} dB</span>
+						{:else}
+							<span class="snr">带外 · 调到 {(freq + contributor.offsetHz) / 1e6 > 0
+								? ((freq + contributor.offsetHz) / 1e6).toFixed(4)
+								: '—'}</span>
+						{/if}
 						{#if contributor.distanceKm > 0}
 							<span class="snr">{contributor.distanceKm} km</span>
 						{/if}

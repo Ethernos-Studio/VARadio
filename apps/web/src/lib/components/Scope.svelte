@@ -6,13 +6,15 @@
 		freqHz,
 		bandwidthHz,
 		ontune,
-		onstep
+		onstep,
+		onbandwidth
 	}: {
 		spectrum: Spectrum | null;
 		freqHz: number;
 		bandwidthHz: number;
 		ontune: (hz: number) => void;
 		onstep: (deltaHz: number) => void;
+		onbandwidth: (hz: number) => void;
 	} = $props();
 
 	const ROW_HEIGHT = 2;
@@ -22,7 +24,10 @@
 
 	let spectrumCanvas = $state<HTMLCanvasElement | null>(null);
 	let waterfallCanvas = $state<HTMLCanvasElement | null>(null);
+	let rulerCanvas = $state<HTMLCanvasElement | null>(null);
 	let hoverHz = $state<number | null>(null);
+	/** Which passband edge is being dragged, if any. */
+	let edgeDrag = $state<'low' | 'high' | null>(null);
 
 	function span(): number {
 		return spectrum ? spectrum.binCount * spectrum.binWidthHz : 60_000;
@@ -127,6 +132,71 @@
 		drawTuningOverlay(ctx, width, height);
 	}
 
+	/** Pixel positions of the passband edges, for hit-testing a drag. */
+	function edgePixels(): { low: number; high: number; width: number } | null {
+		const canvas = spectrumCanvas;
+		if (!canvas || !spectrum) return null;
+		const width = canvas.clientWidth || 640;
+		const total = span();
+		const passbandPx = (bandwidthHz / total) * width;
+		const centre = ((freqHz - spectrum.freqStartHz) / total) * width;
+		return { low: centre - passbandPx / 2, high: centre + passbandPx / 2, width };
+	}
+
+	function drawRuler() {
+		const canvas = rulerCanvas;
+		if (!canvas || !spectrum) return;
+		const dpr = window.devicePixelRatio || 1;
+		const width = canvas.clientWidth || 640;
+		const height = canvas.clientHeight || 18;
+		if (canvas.width !== Math.round(width * dpr)) {
+			canvas.width = Math.round(width * dpr);
+			canvas.height = Math.round(height * dpr);
+		}
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return;
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.clearRect(0, 0, width, height);
+
+		const total = span();
+		const start = spectrum.freqStartHz;
+		// Choose a step that puts a label every 90 px or so, from the sequence a
+		// dial would use rather than an arbitrary division of the span.
+		const candidates = [100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000];
+		const target = (total / width) * 90;
+		const step = candidates.find((c) => c >= target) ?? candidates[candidates.length - 1]!;
+
+		ctx.font = '10px ui-monospace, monospace';
+		ctx.textBaseline = 'top';
+		const first = Math.ceil(start / step) * step;
+		for (let hz = first; hz <= start + total; hz += step) {
+			const x = Math.round(((hz - start) / total) * width) + 0.5;
+			ctx.strokeStyle = 'rgba(120,136,158,0.55)';
+			ctx.beginPath();
+			ctx.moveTo(x, height - 6);
+			ctx.lineTo(x, height);
+			ctx.stroke();
+
+			// Minor ticks between labels.
+			for (let k = 1; k < 5; k += 1) {
+				const mx = Math.round(x + ((width * step) / total / 5) * k) + 0.5;
+				if (mx > width) break;
+				ctx.strokeStyle = 'rgba(120,136,158,0.25)';
+				ctx.beginPath();
+				ctx.moveTo(mx, height - 3);
+				ctx.lineTo(mx, height);
+				ctx.stroke();
+			}
+
+			ctx.fillStyle = 'rgba(150,163,182,0.9)';
+			const label =
+				step >= 1000 ? (hz / 1e6).toFixed(step >= 10_000 ? 2 : 3) : (hz / 1e6).toFixed(4);
+			const textWidth = ctx.measureText(label).width;
+			const textX = Math.max(2, Math.min(width - textWidth - 2, x - textWidth / 2));
+			ctx.fillText(label, textX, 1);
+		}
+	}
+
 	function drawTuningOverlay(ctx: CanvasRenderingContext2D, width: number, height: number) {
 		if (!spectrum) return;
 		const total = span();
@@ -145,6 +215,12 @@
 			height - 1
 		);
 
+		// Grab handles, so it is obvious the edges can be dragged.
+		ctx.fillStyle = 'rgba(74,163,255,0.75)';
+		for (const x of [centre - passbandPx / 2, centre + passbandPx / 2]) {
+			ctx.fillRect(Math.round(x) - 1, height / 2 - 7, 2, 14);
+		}
+
 		// Centre line.
 		ctx.strokeStyle = 'rgba(255,255,255,0.75)';
 		ctx.beginPath();
@@ -152,15 +228,29 @@
 		ctx.lineTo(Math.round(centre) + 0.5, height);
 		ctx.stroke();
 
-		// Frequency ticks.
-		ctx.fillStyle = 'rgba(160,172,190,0.85)';
-		ctx.font = '10px ui-monospace, monospace';
-		const ticks = 6;
-		for (let i = 0; i <= ticks; i += 1) {
-			const hz = spectrum.freqStartHz + (total * i) / ticks;
-			const x = (width * i) / ticks;
-			const label = (hz / 1e6).toFixed(3);
-			ctx.fillText(label, i === 0 ? x + 3 : i === ticks ? x - 30 : x - 15, height - 5);
+		// dB scale down the left edge: a grid without numbers is a picture, not
+		// an instrument.
+		ctx.font = '9px ui-monospace, monospace';
+		ctx.textBaseline = 'middle';
+		for (let dbm = FLOOR_DBM + 20; dbm <= CEILING_DBM; dbm += 20) {
+			const y =
+				Math.round(height - ((dbm - FLOOR_DBM) / (CEILING_DBM - FLOOR_DBM)) * height) + 0.5;
+			ctx.fillStyle = 'rgba(120,136,158,0.75)';
+			ctx.fillText(`${dbm}`, 3, Math.max(6, Math.min(height - 6, y)));
+		}
+
+		// Cursor.
+		if (hoverHz !== null) {
+			const x = Math.round(((hoverHz - spectrum.freqStartHz) / total) * width) + 0.5;
+			if (x >= 0 && x <= width) {
+				ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+				ctx.setLineDash([3, 3]);
+				ctx.beginPath();
+				ctx.moveTo(x, 0);
+				ctx.lineTo(x, height);
+				ctx.stroke();
+				ctx.setLineDash([]);
+			}
 		}
 	}
 
@@ -197,6 +287,8 @@
 		void spectrum;
 		void freqHz;
 		void bandwidthHz;
+		void hoverHz;
+		drawRuler();
 		drawSpectrum();
 		drawWaterfallRow();
 	});
@@ -222,15 +314,45 @@
 	}
 
 	function onPointerDown(event: PointerEvent) {
-		// Click to tune, and nothing else. The view does not move: a panadapter
-		// whose display slides under the cursor as you tune is impossible to aim,
-		// because the thing you are pointing at is never where you left it.
+		// Grab a passband edge if the pointer is on one, otherwise tune. An edge
+		// drag changes the bandwidth and nothing else: dragging the display
+		// itself would move the thing the operator is aiming at.
+		const edges = edgePixels();
+		if (edges) {
+			const rect = spectrumCanvas!.getBoundingClientRect();
+			const x = event.clientX - rect.left;
+			if (Math.abs(x - edges.low) <= 5) {
+				edgeDrag = 'low';
+				spectrumCanvas!.setPointerCapture?.(event.pointerId);
+				return;
+			}
+			if (Math.abs(x - edges.high) <= 5) {
+				edgeDrag = 'high';
+				spectrumCanvas!.setPointerCapture?.(event.pointerId);
+				return;
+			}
+		}
 		const hz = hzFromEvent(event);
 		if (hz !== null) ontune(hz);
 	}
 
 	function onPointerMove(event: PointerEvent) {
 		hoverHz = hzFromEvent(event);
+		if (!edgeDrag) return;
+		const hz = hzFromEvent(event);
+		if (hz === null) return;
+		// Symmetric about the tuned frequency, in 100 Hz steps, clamped to what
+		// the SSB channel filter can actually be.
+		const half = Math.abs(hz - freqHz);
+		const wanted = Math.round((half * 2) / 100) * 100;
+		onbandwidth(Math.max(1000, Math.min(3000, wanted)));
+	}
+
+	function onPointerUp(event: PointerEvent) {
+		if (edgeDrag) {
+			edgeDrag = null;
+			spectrumCanvas?.releasePointerCapture?.(event.pointerId);
+		}
 	}
 
 	function onPointerLeave() {
@@ -257,8 +379,11 @@
 	onpointerdown={onPointerDown}
 	onpointermove={onPointerMove}
 	onpointerleave={onPointerLeave}
+	onpointerup={onPointerUp}
+	onpointercancel={onPointerUp}
 	onwheel={onWheel}
 >
+	<canvas bind:this={rulerCanvas} class="ruler"></canvas>
 	<canvas bind:this={spectrumCanvas} class="spectrum"></canvas>
 	<canvas bind:this={waterfallCanvas} class="waterfall"></canvas>
 	{#if hoverHz !== null}
@@ -296,6 +421,10 @@
 
 	/* Heights live in CSS so a phone gets a shorter scope without the canvas
 	   backing store and the drawn size disagreeing. */
+	.ruler {
+		height: 18px;
+	}
+
 	.spectrum {
 		height: 160px;
 	}
