@@ -27,6 +27,8 @@ export class RadioAudio {
 	private micNode: AudioWorkletNode | null = null;
 	private micStream: MediaStream | null = null;
 	private gain: GainNode | null = null;
+	private volume = 0.85;
+	private monitor = true;
 	private nextStart = 0;
 	private sources = new Set<AudioBufferSourceNode>();
 	private visibilityHandler: (() => void) | null = null;
@@ -89,7 +91,7 @@ export class RadioAudio {
 		await context.resume();
 
 		const gain = context.createGain();
-		gain.gain.value = 0.9;
+		gain.gain.value = this.volume;
 		gain.connect(context.destination);
 
 		this.context = context;
@@ -198,8 +200,26 @@ export class RadioAudio {
 	}
 
 	/** Output volume, 0..1. */
+	/**
+	 * Mute or unmute the receiver.
+	 *
+	 * A transceiver is half duplex: while the transmitter is keyed the receiver
+	 * is either muted or deafened by its own carrier. An operator who can still
+	 * hear the other station while pressing the key has no way to know whether
+	 * they are transmitting at all, and no way to take turns.
+	 */
+	setMonitor(on: boolean): void {
+		this.monitor = on;
+		this.applyGain();
+	}
+
 	setVolume(value: number): void {
-		if (this.gain) this.gain.gain.value = Math.max(0, Math.min(1, value));
+		this.volume = Math.max(0, Math.min(1, value));
+		this.applyGain();
+	}
+
+	private applyGain(): void {
+		if (this.gain) this.gain.gain.value = this.monitor ? this.volume : 0;
 	}
 
 	/** Close the microphone and the audio device. */

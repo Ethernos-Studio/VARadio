@@ -78,6 +78,15 @@
 	let entries = $state<LogEntry[]>([]);
 	let transmitting = $state(false);
 	let micPeak = $state(0);
+	/** Squelch threshold, 0 = open (off). */
+	let squelch = $state(0);
+	/** Whether the squelch is currently letting audio through. */
+	let squelchOpen = $state(true);
+	let lastSignalAt = 0;
+	/** True once the microphone has ever delivered audio in this page. */
+	let micHeard = $state(false);
+	/** The warning, shown only after five seconds of silence. */
+	let micWarn = $state(false);
 	let rttMs = $state(0);
 	let utcClock = $state('--:--:--');
 	/** Centre of the band scope. Zero means "follow the dial". */
@@ -213,7 +222,14 @@
 		radioAudio = new RadioAudio();
 		radioAudio.setVolume(volume);
 		radioAudio.onFrame = (samples) => {
-			micPeak = radioAudio?.micPeak ?? 0;
+			const peak = radioAudio?.micPeak ?? 0;
+			micPeak = peak;
+			// Once the microphone has been heard from, it is not silent, and no
+			// later gap should bring the warning back before a refresh.
+			if (peak >= 0.002) {
+				micHeard = true;
+				micWarn = false;
+			}
 			if (transmitting) client?.sendAudio(samples);
 		};
 		radioAudio.onError = (message) => {
@@ -244,6 +260,19 @@
 					// that tuning from here on moves the marker and not the band.
 					if (viewCenter === 0 && (state.settings.rxFreqHz ?? 0) > 0) {
 						setViewCenter(state.settings.rxFreqHz ?? 0);
+					}
+					// Squelch reads the receiver's own signal meter, with a short
+					// hang so the gaps between words do not chop the audio.
+					if (squelch > 0) {
+						const threshold = -121 + squelch * 0.55;
+						if (state.sMeterDbm > threshold) {
+							lastSignalAt = performance.now();
+							squelchOpen = true;
+						} else if (performance.now() - lastSignalAt > 300) {
+							squelchOpen = false;
+						}
+					} else {
+						squelchOpen = true;
 					}
 				}
 			},
@@ -283,6 +312,12 @@
 			await radioAudio.startCapture();
 			micReady = radioAudio.capturing;
 			if (!micReady && !micNote) micNote = '麦克风未开启';
+			// Give the operator five seconds to say something before suggesting
+			// the microphone is broken. Nobody talks the instant a page loads,
+			// and a warning that appears immediately appears every single time.
+			setTimeout(() => {
+				if (!micHeard) micWarn = true;
+			}, 5000);
 		} catch (error) {
 			// A failed AudioContext used to leave the UI asking for a click
 			// forever, with the reason only in the console.
@@ -381,6 +416,14 @@
 		viewCenter = hz;
 		pushRig({ spectrumCenterHz: hz });
 	}
+
+	/**
+	 * The receiver is live only when the transmitter is not keyed and the
+	 * squelch is open — which is every transceiver ever made.
+	 */
+	$effect(() => {
+		radioAudio?.setMonitor(!transmitting && (squelch === 0 || squelchOpen));
+	});
 
 	function setBand(next: Band) {
 		pushRig({ rxFreqHz: next.dial, txFreqHz: next.dial, mode: next.mode });
@@ -764,7 +807,7 @@
 					</span>
 				</div>
 			</div>
-			{#if micReady && micPeak < 0.002}
+			{#if micWarn && !micHeard}
 				<p class="notice">
 					麦克风已打开，但没有收到任何声音。先检查系统里的麦克风权限和输入设备——这一条和服务器无关。
 				</p>
@@ -784,6 +827,22 @@
 					}}
 				/>
 				<span class="mono value">{Math.round(volume * 100)}%</span>
+			</div>
+
+			<div class="row">
+				<span class="caption">静噪</span>
+				<input
+					class="slider"
+					type="range"
+					min="0"
+					max="100"
+					step="5"
+					value={squelch}
+					oninput={(e) => {
+						squelch = Number(e.currentTarget.value);
+					}}
+				/>
+				<span class="mono value">{squelch === 0 ? '关' : `${squelch}%`}</span>
 			</div>
 		</div>
 
