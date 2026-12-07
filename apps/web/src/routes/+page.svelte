@@ -172,6 +172,8 @@
 
 	const freq = $derived(rig?.settings.rxFreqHz ?? 7_030_000);
 	const MIN_FREQ_HZ = 1_800_000;
+	/** Tuning step while dragging, in hertz. */
+	const DRAG_STEP_HZ = 500;
 	const MAX_FREQ_HZ = 1_300_000_000;	const mode = $derived(rig?.settings.mode ?? MODE.LSB);
 	const bandwidth = $derived(rig?.settings.filterBwHz ?? 2400);
 	const power = $derived(rig?.settings.powerW ?? 100);
@@ -477,7 +479,12 @@
 		const span = viewSpan();
 		const low = centre - span / 2;
 		const high = centre + span / 2;
-		setDial(Math.max(low, Math.min(high, hz)));
+		// Snap to 500 Hz. A drag that lands on 7.079.952 is not a frequency
+		// anybody sets a radio to: real tuning steps are 100 Hz at the finest and
+		// usually 500 or 1 k, and unsnapped dragging spends the whole gesture
+		// hunting for a number that never looks like a dial.
+		const snapped = Math.round(hz / DRAG_STEP_HZ) * DRAG_STEP_HZ;
+		setDial(Math.max(low, Math.min(high, snapped)));
 	}
 
 	function setViewCenter(hz: number) {

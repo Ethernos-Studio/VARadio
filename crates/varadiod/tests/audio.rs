@@ -181,6 +181,14 @@ struct Snapshot {
     peak_rms: f32,
     /// Every callsign that appeared in `RX_MIX_INFO` at least once.
     heard: HashSet<String>,
+    /// Callsigns whose reported offset put them inside the passband.
+    ///
+    /// The mix info annotates the whole panadapter, not the passband, so being
+    /// listed is not the same as being audible — and since the band now carries
+    /// resident stations, "no contributors at all" stopped meaning "silence".
+    in_passband: HashSet<String>,
+    /// Every (callsign, offset) seen, for diagnosing a failure.
+    offsets: Vec<(String, i32)>,
     /// Most recent predicted level for the first contributor.
     level_dbm: Option<i32>,
     /// Most recent predicted offset for the first contributor.
@@ -215,8 +223,19 @@ async fn observe(ws: &mut Ws, window: Duration) -> Snapshot {
                     snapshot.peak_rms = snapshot.peak_rms.max(rms(&samples));
                 }
                 Ok(Message::RxMixInfo(info)) => {
+                    // A passband is a *now* question, so it describes the latest
+                    // frame only. Accumulating it would let a frame that arrived
+                    // before a retune fail a test about the frequency after it.
+                    snapshot.in_passband.clear();
+                    snapshot.offsets.clear();
                     for contributor in info.contributors {
                         snapshot.heard.insert(contributor.callsign.clone());
+                        snapshot
+                            .offsets
+                            .push((contributor.callsign.clone(), contributor.offset_hz));
+                        if contributor.offset_hz.abs() <= 1_200 {
+                            snapshot.in_passband.insert(contributor.callsign.clone());
+                        }
                         snapshot.level_dbm.get_or_insert(contributor.level_dbm);
                         snapshot.offset_hz.get_or_insert(contributor.offset_hz);
                     }
@@ -285,16 +304,28 @@ async fn two_clients_talk_over_ssb_and_ten_kilohertz_is_silence() {
         "both stations are on the same frequency"
     );
 
-    // Retune B ten kilohertz up. Same transmitter, same power, same antenna —
+    // Retune B ten kilohertz away. Same transmitter, same power, same antenna —
     // only the frequency changed, and it must fall outside the passband.
-    tune(&mut b, 7_040_000, Mode::Lsb, 100).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Ten kilohertz *down*, into a gap the resident stations do not occupy:
+    // 7.042 would put the band's own Q1BPM inside the passband, which is not
+    // a bug in the radio but a bug in the test's assumption that the band is
+    // empty.
+    tune(&mut b, 7_020_000, Mode::Lsb, 100).await;
+    // Flush, don't sleep. The writer's queue holds up to a second of audio; a
+    // sleep leaves it queued and the next observation then measures the
+    // previous tuning. Reading and discarding is what actually drains it.
+    let _stale = observe(&mut b, Duration::from_millis(1_800)).await;
 
     let off_frequency = observe(&mut b, Duration::from_millis(900)).await;
     assert!(
-        off_frequency.heard.is_empty(),
-        "10 kHz away still had contributors: {:?}",
-        off_frequency.heard
+        off_frequency.in_passband.is_empty(),
+        "10 kHz away still had in-passband contributors: {:?}",
+        off_frequency.in_passband
+    );
+    assert!(
+        off_frequency.peak_rms < 500.0,
+        "10 kHz away still produced audio: RMS {}",
+        off_frequency.peak_rms
     );
 
     transmitter.abort();
