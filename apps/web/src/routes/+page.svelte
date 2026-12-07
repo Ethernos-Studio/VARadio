@@ -300,7 +300,8 @@
 				micHeard = true;
 				micWarn = false;
 			}
-			if (transmitting) client?.sendAudio(samples);
+			// In CW the key carries the information, not the microphone.
+			if (transmitting && mode !== MODE.CW) client?.sendAudio(samples);
 		};
 		radioAudio.onError = (message) => {
 			micNote = message;
@@ -524,6 +525,9 @@
 		if (connState !== 'ready' || transmitting) return;
 		transmitting = true;
 		radioAudio?.setTransmitting(true);
+		// CW has no microphone: the key *is* the signal, and the operator has to
+		// hear their own timing or they are sending blind.
+		if (mode === MODE.CW) radioAudio?.setSidetone(true);
 		client?.ptt(true);
 	}
 
@@ -531,6 +535,7 @@
 		if (!transmitting) return;
 		transmitting = false;
 		radioAudio?.setTransmitting(false);
+		radioAudio?.setSidetone(false);
 		client?.ptt(false);
 	}
 

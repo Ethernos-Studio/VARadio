@@ -27,6 +27,7 @@ export class RadioAudio {
 	private micNode: AudioWorkletNode | null = null;
 	private micStream: MediaStream | null = null;
 	private gain: GainNode | null = null;
+	private sidetoneGain: GainNode | null = null;
 	private volume = 0.85;
 	private monitor = true;
 	private nextStart = 0;
@@ -93,6 +94,17 @@ export class RadioAudio {
 		const gain = context.createGain();
 		gain.gain.value = this.volume;
 		gain.connect(context.destination);
+
+		// A 700 Hz note is the usual CW sidetone pitch.
+		const sidetone = context.createOscillator();
+		sidetone.type = 'sine';
+		sidetone.frequency.value = 700;
+		const sidetoneGain = context.createGain();
+		sidetoneGain.gain.value = 0;
+		sidetone.connect(sidetoneGain);
+		sidetoneGain.connect(context.destination);
+		sidetone.start();
+		this.sidetoneGain = sidetoneGain;
 
 		this.context = context;
 		this.gain = gain;
@@ -211,6 +223,19 @@ export class RadioAudio {
 	setMonitor(on: boolean): void {
 		this.monitor = on;
 		this.applyGain();
+	}
+
+	/**
+	 * The operator's own keying, in their own ears.
+	 *
+	 * A transmitter makes no sound. Every rig has a sidetone generator for
+	 * exactly this reason: without hearing the key you are sending blind, and
+	 * timing is the whole of CW. It is generated locally, not sent anywhere,
+	 * because that is what a sidetone is.
+	 */
+	setSidetone(on: boolean): void {
+		if (!this.sidetoneGain || !this.context) return;
+		this.sidetoneGain.gain.setTargetAtTime(on ? 0.12 : 0, this.context.currentTime, 0.004);
 	}
 
 	setVolume(value: number): void {
