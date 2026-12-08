@@ -965,7 +965,6 @@ mod tests {
     /// follows the operator rather than the network. The test is simply that a
     /// loud block closes the key and a silent one opens it.
     #[test]
-    #[test]
     fn the_client_can_drive_the_key_with_samples() {
         let mut shard = Shard::new(55);
         let tx = shard.add_station("Q1CW");
