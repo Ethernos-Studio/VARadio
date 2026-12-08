@@ -180,6 +180,12 @@ pub struct Station {
     tx_queue: VecDeque<f32>,
     /// CW keying envelope, 0 for up and 1 for down, shaped at the edges.
     key: f32,
+    /// Whether this station has ever sent its keying as audio.
+    ///
+    /// Latched, because the fallback has to be decided once: while a message is
+    /// in flight the operator holds PTT, so treating a silent block as "no
+    /// keying audio, use PTT" would leave the carrier on through every gap.
+    sample_keyed: bool,
     modulator: SsbModulator,
     demodulator: SsbDemodulator,
     agc: Agc,
@@ -211,6 +217,7 @@ impl Station {
             rig,
             tx_queue: VecDeque::with_capacity(TX_BUFFER_SAMPLES),
             key: 0.0,
+            sample_keyed: false,
             modulator,
             demodulator,
             agc,
@@ -932,6 +939,73 @@ mod tests {
         );
     }
 
+    /// The client can drive the key with samples instead of PTT messages.
+    ///
+    /// This is the whole point of sending the keying as audio: the timing of
+    /// every dot and dash is decided at the sample rate, so the transmitter
+    /// follows the operator rather than the network. The test is simply that a
+    /// loud block closes the key and a silent one opens it.
+    #[test]
+    fn the_client_can_drive_the_key_with_samples() {
+        let mut shard = Shard::new(55);
+        let tx = shard.add_station("Q1CW");
+        let rx = shard.add_station("Q1RX");
+        for id in [tx, rx] {
+            shard.station_mut(id).unwrap().position = GeoPoint::new(35.68, 139.69);
+        }
+        {
+            let station = shard.station_mut(tx).unwrap();
+            station.set_ptt(true);
+            station.rig.apply(&varp::RigSet {
+                rx_freq_hz: Some(7_050_000),
+                mode: Some(Mode::Cw),
+                power_w: Some(100),
+                filter_bw_hz: Some(500),
+                ..varp::RigSet::default()
+            });
+        }
+        {
+            let station = shard.station_mut(rx).unwrap();
+            station.rig.apply(&varp::RigSet {
+                rx_freq_hz: Some(7_050_700),
+                mode: Some(Mode::Cw),
+                filter_bw_hz: Some(500),
+                ..varp::RigSet::default()
+            });
+        }
+
+        let run = |shard: &mut Shard, keyed: bool, ticks: usize| -> f64 {
+            let mut sum = 0.0f64;
+            let mut count = 0usize;
+            for _ in 0..ticks {
+                let block = [if keyed { 20_000i16 } else { 0 }; BLOCK];
+                shard.station_mut(tx).unwrap().push_mic(&block);
+                let outputs = shard.tick();
+                if let Some(out) = outputs.iter().find(|o| o.station == rx) {
+                    for sample in &out.audio {
+                        let value = f64::from(*sample);
+                        sum += value * value;
+                        count += 1;
+                    }
+                }
+            }
+            (sum / count.max(1) as f64).sqrt()
+        };
+
+        // Settle, then key down, then key up.
+        run(&mut shard, false, 10);
+        let keyed = run(&mut shard, true, 20);
+        let released = run(&mut shard, false, 20);
+        eprintln!("keyed {keyed:.0}, released {released:.0}");
+        assert!(
+            keyed > 500.0,
+            "the carrier did not follow the keying: {keyed:.0}"
+        );
+        assert!(
+            released < keyed * 0.25,
+            "the carrier did not drop when the key opened: {released:.0} against {keyed:.0}"
+        );
+    }
     /// CW is heard as the beat between the carrier and the receiver's own
     /// oscillator, so it sounds like a note at an offset and like nothing at
     /// all when the dial is exactly on the carrier.
