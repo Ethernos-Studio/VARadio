@@ -210,3 +210,71 @@ input[type='radio'] {
 ::-webkit-scrollbar-thumb:hover {
 	background: #5c5c5c;
 }
+
+/* ---------------------------------------------------------------------------
+ * The row system.
+ *
+ * One height, one pitch, one border. Every control in the panel is a row of the
+ * same size whether it holds a button, a slider or a number, because a column of
+ * rows that all line up is what makes a panel readable at a glance. The mockup's
+ * spacing was inconsistent — which is my fault, it was drawn by hand — so the
+ * metrics here are the corrected ones: 22px rows on a 22px pitch, 18px section
+ * bars, 1px separators, no gaps anywhere.
+ * ------------------------------------------------------------------------- */
+
+:root {
+	--row-h: 22px;
+	--row-pad: 6px;
+	--sect-h: 18px;
+}
+
+.sect {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	height: var(--sect-h);
+	padding: 0 var(--row-pad);
+	font-size: var(--text-sm);
+	font-weight: 600;
+	color: var(--text);
+	background: var(--header);
+	border-bottom: 1px solid var(--line-bright);
+	user-select: none;
+}
+
+.sect::before {
+	content: '▾';
+	font-size: 8px;
+	color: var(--text-dim);
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: var(--row-pad);
+	height: var(--row-h);
+	padding: 0 var(--row-pad);
+	border-bottom: 1px solid var(--line);
+}
+
+/* The label column is one width everywhere, so the controls form a column. */
+.row > .lbl {
+	flex: none;
+	width: 52px;
+	font-size: var(--text-sm);
+	color: var(--text-dim);
+}
+
+.row > .ctl {
+	flex: 1;
+	min-width: 0;
+}
+
+.row > .val {
+	flex: none;
+	min-width: 34px;
+	text-align: right;
+	font-family: var(--mono);
+	font-size: var(--text-sm);
+	color: var(--text);
+}

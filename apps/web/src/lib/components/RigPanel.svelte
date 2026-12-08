@@ -17,12 +17,12 @@
 	}
 
 	/**
-	 * The rig: band, mode, bandwidth, power, and where the operator is standing.
+	 * The rig, as rows.
 	 *
-	 * Everything here is a control, which is why it survived the split last: it
-	 * has more callbacks than the other three panels together. The QTH box keeps
-	 * its own text state and reports a position only when it changes, so typing
-	 * a coordinate does not send a message per keystroke.
+	 * Every control is a row of the same height with a label of the same width,
+	 * so the column of controls lines up and can be read down rather than
+	 * scanned. Nothing here decides its own spacing; the row system in app.css
+	 * does.
 	 */
 	let {
 		bands,
@@ -60,10 +60,6 @@
 		onPosition: (lat: number, lon: number) => void;
 	} = $props();
 
-	// The fields hold a draft while the operator is typing and show the
-	// server's value the rest of the time. Initialising state from a prop
-	// captures only the first render — which is why Svelte warns about it, and
-	// why a retune that changed the position would never reach the box.
 	let draftLat = $state<string | null>(null);
 	let draftLon = $state<string | null>(null);
 	const latText = $derived(draftLat ?? String(lat));
@@ -76,39 +72,54 @@
 		draftLon = null;
 		onPosition(nextLat, nextLon);
 	}
+
+	/** The band cycle, so the band is a row of the same shape as everything else. */
+	function stepBand(direction: number) {
+		const index = bands.findIndex((b) => b.id === band.id);
+		const next = bands[(index + direction + bands.length) % bands.length];
+		if (next) onBand(next);
+	}
+
+	function stepPower(direction: number) {
+		onPower(Math.max(5, Math.min(100, power + direction * 5)));
+	}
+
+	const bandwidths: number[] = $derived(mode === MODE.CW ? [500, 800, 1200] : [1800, 2400, 3000]);
 </script>
 
-<div class="row bands">
-	{#each bands as b (b.id)}
-		<button class="chip-btn" class:active={b.id === band.id} onclick={() => onBand(b)}>
-			{b.label}
-		</button>
-	{/each}
+<div class="row">
+	<span class="lbl">波段</span>
+	<span class="ctl mono band">{band.label}</span>
+	<button class="spin" onclick={() => stepBand(-1)} aria-label="上一个波段">−</button>
+	<button class="spin" onclick={() => stepBand(1)} aria-label="下一个波段">+</button>
 </div>
 
 <div class="row">
-	<span class="caption">模式</span>
-	<div class="segmented">
-		<button class:active={mode === MODE.LSB} onclick={() => onMode(MODE.LSB)}>LSB</button>
-		<button class:active={mode === MODE.USB} onclick={() => onMode(MODE.USB)}>USB</button>
-		<button class:active={mode === MODE.CW} onclick={() => onMode(MODE.CW)}>CW</button>
-		<button class="disabled" disabled title="M3">FM</button>
-	</div>
-</div>
-
-<div class="row">
-	<span class="caption">带宽</span>
-	<div class="segmented">
-		{#each mode === MODE.CW ? [500, 800, 1200] : [1800, 2400, 3000] as bw (bw)}
-			<button class:active={bandwidth === bw} onclick={() => onBandwidth(bw)}>{bw / 1000}k</button>
+	<span class="lbl">模式</span>
+	<div class="ctl radios">
+		{#each ([['LSB', MODE.LSB], ['USB', MODE.USB], ['CW', MODE.CW], ['FM', -1]] as [string, number][]) as [name, value] (name)}
+			<button
+				class="radio"
+				class:on={mode === value}
+				disabled={value < 0}
+				onclick={() => onMode(value)}
+			>
+				<i></i>{name}
+			</button>
 		{/each}
 	</div>
 </div>
 
 <div class="row">
-	<span class="caption">功率</span>
+	<span class="lbl">带宽</span>
+	<span class="ctl mono">{bandwidth >= 1000 ? `${bandwidth / 1000}k` : bandwidth}</span>
+	<button class="spin" onclick={() => onBandwidth(bandwidths[(bandwidths.indexOf(bandwidth) + 1) % bandwidths.length] ?? 2400)} aria-label="切换带宽">±</button>
+</div>
+
+<div class="row">
+	<span class="lbl">功率</span>
 	<input
-		class="slider"
+		class="ctl range"
 		type="range"
 		min="5"
 		max="100"
@@ -116,172 +127,132 @@
 		value={power}
 		oninput={(e) => onPower(Number(e.currentTarget.value))}
 	/>
-	<span class="mono value">{power} W</span>
+	<span class="val">{power} W</span>
+	<button class="spin" onclick={() => stepPower(-1)} aria-label="减小功率">−</button>
+	<button class="spin" onclick={() => stepPower(1)} aria-label="增大功率">+</button>
 </div>
 
 <div class="row">
-	<span class="caption">QTH</span>
-	<div class="coords">
-		<label>
-			<span>纬度</span>
-			<input
-				type="number"
-				step="0.0001"
-				min="-90"
-				max="90"
-				value={latText}
-				oninput={(e) => (draftLat = e.currentTarget.value)}
-				onchange={commitPosition}
-			/>
-		</label>
-		<label>
-			<span>经度</span>
-			<input
-				type="number"
-				step="0.0001"
-				min="-180"
-				max="180"
-				value={lonText}
-				oninput={(e) => (draftLon = e.currentTarget.value)}
-				onchange={commitPosition}
-			/>
-		</label>
-	</div>
-</div>
-
-<div class="row">
-	<span class="caption">预设</span>
-	<select value={preset} onchange={(e) => onPreset(Number(e.currentTarget.value))}>
+	<span class="lbl">预设</span>
+	<select class="ctl" value={preset} onchange={(e) => onPreset(Number(e.currentTarget.value))}>
 		<option value={-1}>自定义</option>
 		{#each places as here, index (here.name)}
 			<option value={index}>{here.name}</option>
 		{/each}
 	</select>
-	<span class="mono value">{callsign || '—'}</span>
+	<span class="val">{callsign || '—'}</span>
+</div>
+
+<div class="row">
+	<span class="lbl">纬度</span>
+	<input
+		class="ctl mono"
+		type="number"
+		step="0.0001"
+		min="-90"
+		max="90"
+		value={latText}
+		oninput={(e) => (draftLat = e.currentTarget.value)}
+		onchange={commitPosition}
+	/>
+</div>
+
+<div class="row">
+	<span class="lbl">经度</span>
+	<input
+		class="ctl mono"
+		type="number"
+		step="0.0001"
+		min="-180"
+		max="180"
+		value={lonText}
+		oninput={(e) => (draftLon = e.currentTarget.value)}
+		onchange={commitPosition}
+	/>
 </div>
 
 <style>
-	.row {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		min-height: 26px;
+	/* Nothing in here sets a height, a gap or a padding: the row system owns
+	   those, and a panel that overrides them is how the column stopped lining
+	   up in the first place. Only the shapes of the controls are decided here. */
+
+	.band {
+		font-size: var(--text-sm);
+		color: var(--text);
 	}
 
-	.bands {
+	.radios {
 		display: flex;
-		flex-wrap: wrap;
+		gap: 9px;
+		align-items: center;
+	}
+
+	.radio {
+		display: inline-flex;
+		align-items: center;
 		gap: 4px;
-	}
-
-	.caption {
-		flex: none;
-		width: 34px;
-		font-size: var(--text-sm);
-		color: var(--text-faint);
-	}
-
-	.chip-btn {
-		padding: 4px 9px;
-		font-family: var(--mono);
+		padding: 0;
+		min-height: 0;
 		font-size: var(--text-sm);
 		color: var(--text-dim);
-		background: var(--panel-2);
-		border: 1px solid var(--line);
-		border-radius: 0;
-		cursor: pointer;
-	}
-
-	.chip-btn.active {
-		color: var(--bg);
-		background: var(--accent);
-		border-color: var(--accent);
-	}
-
-	.segmented {
-		display: grid;
-		grid-auto-flow: column;
-		grid-auto-columns: 1fr;
-		flex: 1;
-		gap: 1px;
-		background: var(--line);
-		border: 1px solid var(--line);
-	}
-
-	.segmented button {
-		padding: 5px 0;
-		font-size: var(--text-md);
-		color: var(--text-dim);
-		background: var(--panel-2);
+		background: none;
 		border: 0;
-		cursor: pointer;
 	}
 
-	.segmented button.active {
-		color: var(--bg);
+	.radio:hover:not(:disabled) {
+		color: var(--text);
+		background: none;
+	}
+
+	.radio.on {
+		color: var(--text);
+	}
+
+	.radio i {
+		display: block;
+		width: 9px;
+		height: 9px;
+		border: 1px solid var(--line-bright);
+		border-radius: 50%;
+		background: #1a1a1a;
+	}
+
+	.radio.on i {
+		border-color: var(--accent);
 		background: var(--accent);
+		box-shadow: inset 0 0 0 2px #1a1a1a;
 	}
 
-	.segmented button.disabled {
+	.radio:disabled {
 		color: var(--text-faint);
-		cursor: not-allowed;
 	}
 
-	.slider {
-		flex: 1;
-		min-width: 0;
-		accent-color: var(--accent);
-	}
-
-	.coords {
-		display: flex;
-		flex: 1;
-		gap: 6px;
-		min-width: 0;
-	}
-
-	.coords label {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		flex: 1;
-		min-width: 0;
-	}
-
-	.coords span {
-		font-size: var(--text-xs);
-		color: var(--text-faint);
+	.spin {
 		flex: none;
+		width: 20px;
+		height: 18px;
+		padding: 0;
+		min-height: 0;
+		font-size: var(--text-sm);
+		line-height: 1;
+		display: grid;
+		place-items: center;
+		background: var(--panel-2);
+		border: 1px solid var(--line-bright);
 	}
 
-	.coords input {
-		flex: 1;
-		min-width: 0;
-		padding: 4px 6px;
-		font-family: var(--mono);
-		font-size: var(--text-md);
-		color: var(--text);
-		background: var(--bg);
-		border: 1px solid var(--line);
-	}
-
-	select {
-		flex: 1;
-		min-width: 0;
-		padding: 5px 6px;
-		font-size: var(--text-md);
-		color: var(--text);
-		background: var(--bg);
-		border: 1px solid var(--line);
+	.range {
+		min-height: 0;
+		height: 16px;
 	}
 
 	.mono {
 		font-family: var(--mono);
 	}
 
-	.value {
-		flex: none;
-		font-size: var(--text-md);
-		color: var(--text);
+	select.ctl,
+	input.ctl {
+		font-size: var(--text-sm);
+		background: #1a1a1a;
 	}
 </style>

@@ -487,12 +487,19 @@
 <style>
 	.scope {
 		position: relative;
-		background: #06080b;
-		border-radius: 8px;
+		background: #1a1a1a;
+		border-radius: 0;
 		overflow: hidden;
 		border: 1px solid var(--line);
 		cursor: crosshair;
 		touch-action: none;
+		/* The display *is* the instrument, so it takes the window. Fixed
+		   heights made the spectrum and waterfall occupy half the page and left
+		   the rest black, which is a screenshot of a radio rather than a radio. */
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
 	}
 
 	.scope:focus-visible {
@@ -515,21 +522,21 @@
 	}
 
 	.spectrum {
-		height: 160px;
+		flex: 0 0 38%;
+		height: auto;
+		min-height: 90px;
 	}
 
 	.waterfall {
-		height: 300px;
+		flex: 1 1 62%;
+		height: auto;
+		min-height: 120px;
 		border-top: 1px solid var(--line);
 	}
 
 	@media (max-width: 720px) {
 		.spectrum {
-			height: 110px;
-		}
-
-		.waterfall {
-			height: 190px;
+			flex-basis: 45%;
 		}
 	}
 
