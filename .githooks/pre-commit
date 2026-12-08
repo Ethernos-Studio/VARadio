@@ -1,0 +1,21 @@
+#!/bin/sh
+# Refuse a commit that would turn CI red.
+#
+# Two pushes in this project went out with a failing lint because the gate was
+# run after the commit rather than before it. A gate that is not enforced is a
+# gate that is skipped, and the only person who pays for it is whoever is
+# reading the notification email.
+
+set -e
+
+if git diff --cached --name-only | grep -qE '\.rs$|Cargo\.(toml|lock)$'; then
+    echo "pre-commit: rust"
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace --quiet
+fi
+
+if git diff --cached --name-only | grep -qE '^apps/web/'; then
+    echo "pre-commit: web"
+    ( cd apps/web && node --experimental-strip-types tests/cw.test.mjs )
+fi
