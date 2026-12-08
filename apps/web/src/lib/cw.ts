@@ -117,8 +117,14 @@ export class CwDecoder {
 			if (silent > (confident ? this.dot * 1.8 : this.dot * 4)) {
 				this.flush();
 				this.flushed = true;
-				if (silent > this.dot * 6 && !this.text.endsWith(' ')) this.text += ' ';
 			}
+		}
+
+		// A word space is decided after the character is closed, so it cannot be
+		// gated on "not yet flushed" — by the time the silence is long enough,
+		// the character has already gone out.
+		if (!this.keyed && this.flushed && this.text.length > 0 && !this.text.endsWith(' ')) {
+			if (this.samples - this.runStart > this.dot * 6) this.text += ' ';
 		}
 
 		this.level = tone;
