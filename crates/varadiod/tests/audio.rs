@@ -191,6 +191,8 @@ struct Snapshot {
     offsets: Vec<(String, i32)>,
     /// Most recent predicted level for the first contributor.
     level_dbm: Option<i32>,
+    /// Everything received, so a test can measure a note rather than a level.
+    samples: Vec<i16>,
     /// Most recent predicted offset for the first contributor.
     offset_hz: Option<i32>,
 }
@@ -221,6 +223,7 @@ async fn observe(ws: &mut Ws, window: Duration) -> Snapshot {
                         .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
                         .collect();
                     snapshot.peak_rms = snapshot.peak_rms.max(rms(&samples));
+                    snapshot.samples.extend_from_slice(&samples);
                 }
                 Ok(Message::RxMixInfo(info)) => {
                     // A passband is a *now* question, so it describes the latest
@@ -379,4 +382,68 @@ async fn a_strong_signal_reports_a_believable_level() {
     );
 
     transmitter.abort();
+}
+
+/// Power at one frequency, the way a decoder measures it.
+fn tone_power(samples: &[i16], hz: f64) -> f64 {
+    let omega = 2.0 * std::f64::consts::PI * hz / 16_000.0;
+    let coeff = 2.0 * omega.cos();
+    let (mut s1, mut s2) = (0.0f64, 0.0f64);
+    for sample in samples {
+        let s0 = f64::from(*sample) + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    s1 * s1 + s2 * s2 - coeff * s1 * s2
+}
+
+/// CW from one client to another, over the real socket.
+///
+/// The decoder tests prove the algorithm and the shard tests prove the keying;
+/// this proves the two are connected — that a key pushed into one websocket
+/// arrives at another as a note, and stops when the key does.
+#[tokio::test]
+async fn cw_arrives_at_the_other_station_as_a_note() {
+    let addr = spawn_server().await;
+    let mut a = connect(addr).await;
+    let mut b = connect(addr).await;
+    handshake(&mut a).await;
+    handshake(&mut b).await;
+
+    // A transmits on 7.050, B listens seven hundred hertz up: that difference
+    // is the note, which is what CW is.
+    tune(&mut a, 7_050_000, Mode::Cw, 100).await;
+    tune(&mut b, 7_050_700, Mode::Cw, 100).await;
+    send(
+        &mut a,
+        &Message::Ptt(Ptt {
+            on: true,
+            source: PttSource::Mic,
+        }),
+    )
+    .await;
+    let _settle = observe(&mut b, Duration::from_millis(900)).await;
+
+    // Key down: a loud block is the key closed, and the shard follows it.
+    for _ in 0..25 {
+        send_audio(&mut a, &[20_000i16; 320]).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let during = observe(&mut b, Duration::from_millis(600)).await;
+
+    // Key up.
+    for _ in 0..25 {
+        send_audio(&mut a, &[0i16; 320]).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let after = observe(&mut b, Duration::from_millis(600)).await;
+
+    let sounding = tone_power(&during.samples, 700.0);
+    let silent = tone_power(&after.samples, 700.0);
+    eprintln!("during {sounding:.0}, after {silent:.0}");
+    assert!(sounding > 1.0e6, "no note arrived: {sounding:.0}");
+    assert!(
+        silent < sounding * 0.05,
+        "the note continued after the key opened: {silent:.0} against {sounding:.0}"
+    );
 }
