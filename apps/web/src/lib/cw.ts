@@ -3,55 +3,23 @@
  *
  * Morse is the one mode where the machine can check your work: the signal is
  * either on or off, and the spacing is the message. This watches the
- * demodulated audio, decides when a carrier is present, measures how long it
- * lasted relative to the current dot length, and prints the letter.
+ * demodulated audio, decides when a carrier is present, and measures how long
+ * each mark lasted relative to the dot length it has learned.
  *
- * It is deliberately not clever. There is no band-pass filter and no automatic
- * threshold learning beyond a running noise floor, because a decoder that
- * guesses hides exactly the mistakes an operator needs to see.
+ * It is deliberately not clever. There is no band-pass filter, no guessing at
+ * an unreadable mark, and no character is printed unless it is in the table.
  */
 
+/** Marks and gaps, keyed by what they actually are: dots and dashes. */
 const MORSE: Record<string, string> = {
-	dotdash: 'A',
-	'-dotdotdot': 'B',
-	'-dot-dot': 'C',
-	'-dotdot': 'D',
-	dot: 'E',
-	dotdotdashdot: 'F',
-	'dashdashdot': 'G',
-	'dotdotdotdot': 'H',
-	dotdot: 'I',
-	dotdashdashdash: 'J',
-	dashdotdash: 'K',
-	dotdashdotdot: 'L',
-	dashdash: 'M',
-	dashdot: 'N',
-	dashdashdash: 'O',
-	dotdashdashdot: 'P',
-	dashdashdotdash: 'Q',
-	dotdashdot: 'R',
-	dotdotdot: 'S',
-	dash: 'T',
-	dotdotdash: 'U',
-	dotdotdotdash: 'V',
-	dotdashdash: 'W',
-	dashdotdotdash: 'X',
-	dashdotdashdash: 'Y',
-	dashdashdotdot: 'Z',
-	dashdashdashdashdash: '0',
-	dotdashdashdashdash: '1',
-	dotdotdashdashdash: '2',
-	dotdotdotdashdash: '3',
-	dotdotdotdotdash: '4',
-	dotdotdotdotdot: '5',
-	dashdotdotdotdot: '6',
-	dashdashdotdotdot: '7',
-	dashdashdashdotdot: '8',
-	dashdashdashdashdot: '9',
-	dotdashdotdashdotdot: '?',
-	dashdotdotdashdot: '/',
-	dashdotdashdashdotdash: '(',
-	dashdotdashdotdash: ')'
+	'.-': 'A', '-...': 'B', '-.-.': 'C', '-..': 'D', '.': 'E', '..-.': 'F',
+	'--.': 'G', '....': 'H', '..': 'I', '.---': 'J', '-.-': 'K', '.-..': 'L',
+	'--': 'M', '-.': 'N', '---': 'O', '.--.': 'P', '--.-': 'Q', '.-.': 'R',
+	'...': 'S', '-': 'T', '..-': 'U', '...-': 'V', '.--': 'W', '-..-': 'X',
+	'-.--': 'Y', '--..': 'Z',
+	'-----': '0', '.----': '1', '..---': '2', '...--': '3', '....-': '4',
+	'.....': '5', '-....': '6', '--...': '7', '---..': '8', '----.': '9',
+	'..--..': '?', '-..-.': '/', '-.--.': '(', '-.--.-': ')'
 };
 
 /** Samples per second in the audio path. */
@@ -60,45 +28,40 @@ const RATE = 16_000;
 /**
  * Audio frequencies the decoder listens to.
  *
- * The operator's offset decides the pitch of the note, so the decoder sweeps the
- * range a CW filter can pass rather than assuming one value.
+ * The pitch of the note is whatever the operator's offset makes it, so the
+ * decoder sweeps the range a CW filter passes rather than assuming one value.
  */
 const BINS = Array.from({ length: 13 }, (_, i) => 350 + i * 50);
 
 export class CwDecoder {
-	/** Decoded text, newest last. */
+	/** Decoded text, oldest first. Kept until the operator clears it. */
 	text = '';
-	/** Current dot length in samples, adapted from what is being heard. */
+
+	/** Length of one unit in samples, learned from what is being heard. */
 	private dot = RATE / 12;
+	/** Lengths of the marks in the character being assembled. */
+	private runs: number[] = [];
 	private level = 0;
 	private noise = 0;
 	private keyed = false;
 	private runStart = 0;
 	private samples = 0;
-	private marks = '';
 	private flushed = true;
 
-	/** Forget everything, e.g. on a retune. */
+	/** Forget everything. */
 	reset(): void {
 		this.text = '';
-		this.marks = '';
+		this.runs = [];
 		this.keyed = false;
 		this.runStart = 0;
 		this.dot = RATE / 12;
+		this.flushed = true;
 	}
 
 	/** Feed one block of demodulated audio. */
 	push(block: Int16Array): void {
-		// Measure the energy *in the note*, not across the band.
-		//
-		// Broadband RMS cannot tell a CW carrier from speech: a voice has plenty
-		// of energy at any given audio frequency, it just is not steady there.
-		// Feeding the beacon to a broadband detector produced marks at random.
-		//
-		// The note is wherever the operator's offset puts it, not wherever this
-		// code would like it to be — a fixed bin at seven hundred hertz missed
-		// every signal tuned to a different pitch. So the band the receiver can
-		// pass is swept and the strongest steady tone is taken.
+		// Measure the energy *in the note*, not across the band: a voice has
+		// plenty of energy at any audio frequency, it is simply not steady there.
 		let tone = 0;
 		for (let i = 0; i < BINS.length; i += 1) {
 			const omega = (2 * Math.PI * BINS[i]!) / RATE;
@@ -115,49 +78,50 @@ export class CwDecoder {
 			if (level > tone) tone = level;
 		}
 
-		// The noise floor follows the quiet, and only the quiet.
-		//
-		// It used to learn from every block that was not keyed, which is a trap:
-		// once the threshold is a little too high the detector never keys, so
-		// every block counts as "quiet", so the signal itself is learned as
-		// noise, so the threshold rises further. That loop ends with a strong
-		// tone on the meter and nothing on the screen. A noise floor is the
-		// *minimum* of what has been heard, never the average.
+		// A noise floor is the minimum of what has been heard, never the average:
+		// learning from the average means the signal is learned as noise, the
+		// threshold rises above it, and the decoder goes permanently deaf.
 		this.noise =
-			tone < this.noise
-				? this.noise * 0.7 + tone * 0.3
-				: this.noise * 0.9995 + tone * 0.0005;
-		// A signal has to stand clear of that floor to be a mark.
-		const threshold = Math.max(this.noise * 3.0, 500);
-		const on = tone > threshold;
+			tone < this.noise ? this.noise * 0.7 + tone * 0.3 : this.noise * 0.9995 + tone * 0.0005;
+		const on = tone > Math.max(this.noise * 3.0, 500);
 
 		this.samples += block.length;
 		if (on !== this.keyed) {
+			const run = this.samples - this.runStart;
 			if (this.keyed) {
-				this.endMark(this.samples - this.runStart);
+				this.endMark(run);
 				this.flushed = false;
+			} else if (run > this.dot * 0.2 && run < this.dot * 4) {
+				// The shortest gap is one unit, and that is where the unit has to
+				// come from. Learning it from marks alone cannot work: at five
+				// words a minute the shortest mark is several times the initial
+				// guess, and every element is then read as a whole character.
+				// Converge in both directions, capped at three units so a letter
+				// gap cannot drag the estimate. A one-way minimum never learns a
+				// slower fist at all, because the guess starts too short.
+				this.dot = this.dot * 0.6 + Math.min(run, this.dot * 3) * 0.4;
 			}
 			this.runStart = this.samples;
 			this.keyed = on;
 		}
 
-		// A character is finished by silence, not by the next character.*
-		// Waiting for the next mark means the last thing anybody sends is
-		// never printed, which reads exactly like a decoder that does nothing.
+		// A character is finished by silence, not by the next character. Waiting
+		// for the next mark means the last thing anybody sends is never printed.
 		if (!this.keyed && !this.flushed) {
 			const silent = this.samples - this.runStart;
-			if (silent > this.dot * 1.8) {
+			// Two elements are needed before a short gap means "the character
+			// ended": during the first element the unit estimate is still wrong,
+			// and flushing on that first gap breaks C into T. A long silence
+			// still ends a single-letter character.
+			const confident = this.runs.length >= 2;
+			if (silent > (confident ? this.dot * 1.8 : this.dot * 4)) {
 				this.flush();
 				this.flushed = true;
 				if (silent > this.dot * 6 && !this.text.endsWith(' ')) this.text += ' ';
 			}
 		}
-		this.level = tone;
-	}
 
-	/** Signal level, 0..1, for a meter. */
-	get strength(): number {
-		return Math.min(1, this.level / 6000);
+		this.level = tone;
 	}
 
 	/** Level of the strongest tone in the last block, in audio units. */
@@ -173,44 +137,32 @@ export class CwDecoder {
 	private endMark(length: number): void {
 		// A blip shorter than half a dot is a click, not a mark.
 		if (length < this.dot * 0.4) return;
-		// Shorter than a dot and a half is a dot; longer is a dash. The dot
-		// length tracks what is actually being sent, so a slow fist still reads.
-		const dot = length <= this.dot * 2 ? '.' : '-';
-		if (dot === '.') this.dot = this.dot * 0.9 + length * 0.1;
-		else this.dot = this.dot * 0.98 + (length / 3) * 0.02;
-		this.marks += dot;
-	}
-
-	private endGapUnused(length: number): void {
-		// A gap of three dots is the space between letters; seven is a word.
-		if (length > this.dot * 6) {
-			this.flush();
-			this.text += ' ';
-		} else if (length > this.dot * 1.8) {
-			// Slightly under three units: a real fist at speed is rarely dead
-			// on the standard, and waiting for a textbook gap loses characters.
-			this.flush();
-		}
-
+		// Store the length, not the symbol. The dot length is still being
+		// learned during the first few elements, and a symbol decided then
+		// cannot be taken back; a length can be read again once it is known.
+		this.runs.push(length);
 	}
 
 	private flush(): void {
-		if (!this.marks) return;
-		// Take the longest valid prefix and keep the remainder.
-		//
-		// Holding a paddle sends a continuous stream of marks separated by one
-		// unit — which is *inside* a character, by definition, so no character
-		// boundary ever arrives and nothing is ever printed. Dropping the whole
-		// buffer when it grew past seven marks made that permanent silence. The
-		// longest prefix that is a real character is emitted and the rest is
-		// carried forward.
-		let take = Math.min(this.marks.length, 7);
-		while (take > 0 && !MORSE[this.marks.slice(0, take)]) take -= 1;
-		if (take === 0) {
-			this.marks = this.marks.slice(1);
-			return;
+		if (this.runs.length === 0) return;
+		const symbols = this.runs
+			.map((length) => (length <= this.dot * 2 ? '.' : '-'))
+			.join('');
+		this.runs = [];
+
+		// Take the longest valid prefix and keep the remainder. Holding a paddle
+		// sends marks separated by one unit, which is inside a character by
+		// definition, so no boundary arrives and nothing would ever print.
+		let remaining = symbols;
+		while (remaining.length > 0) {
+			let take = Math.min(remaining.length, 7);
+			while (take > 0 && !MORSE[remaining.slice(0, take)]) take -= 1;
+			if (take === 0) {
+				remaining = remaining.slice(1);
+				continue;
+			}
+			this.text += MORSE[remaining.slice(0, take)];
+			remaining = remaining.slice(take);
 		}
-		this.text += MORSE[this.marks.slice(0, take)];
-		this.marks = this.marks.slice(take);
 	}
 }
