@@ -4,6 +4,7 @@
 	import Scope from '../lib/components/Scope.svelte';
 	import { CwDecoder } from '../lib/cw';
 	import KeyPanel from '../lib/components/KeyPanel.svelte';
+	import MetersPanel from '../lib/components/MetersPanel.svelte';
 	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
@@ -1011,33 +1012,7 @@
 				</button>
 			{/if}
 
-			<div class="meters">
-				<div class="meter">
-					<span class="caption">Po</span>
-					<span class="mono">{meter ? (meter.pepWX10 / 10).toFixed(0) : '0'} W</span>
-				</div>
-				<div class="meter">
-					<span class="caption">SWR</span>
-					<span class="mono">{meter ? (meter.swrX100 / 100).toFixed(2) : '—'}</span>
-				</div>
-				<div class="meter">
-					<span class="caption">ALC</span>
-					<span class="mono">{meter ? `${meter.alcPct}%` : '—'}</span>
-				</div>
-				<div class="meter">
-					<span class="caption">MIC</span>
-					<span class="mic-bar" class:silent={micReady && micPeak < 0.002}>
-						{#each [0.02, 0.08, 0.2, 0.4, 0.7] as threshold}
-							<i class:on={micPeak >= threshold}></i>
-						{/each}
-					</span>
-				</div>
-			</div>
-			{#if micWarn && !micHeard}
-				<p class="notice">
-					麦克风已打开，但没有收到任何声音。先检查系统里的麦克风权限和输入设备——这一条和服务器无关。
-				</p>
-			{/if}
+			<MetersPanel {meter} {micPeak} {micReady} {micWarn} {micHeard} />
 
 			<div class="row">
 				<span class="caption">音量</span>
@@ -1555,24 +1530,8 @@
 		cursor: not-allowed;
 	}
 
-	.meters {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 8px;
-		padding-top: 4px;
-		border-top: 1px solid var(--line);
-	}
 
-	.meter {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
-	}
 
-	.meter .mono {
-		font-size: 14px;
-		color: var(--text);
-	}
 
 	.actions {
 		display: flex;
@@ -1595,16 +1554,6 @@
 		color: var(--text-dim);
 	}
 
-	.notice {
-		margin: 6px 0 0;
-		padding: 7px 9px;
-		border-radius: 2px;
-		border-left: 2px solid var(--accent-dim);
-		background: rgba(255, 176, 32, 0.05);
-		font-size: 11px;
-		line-height: 1.6;
-		color: #c79a4a;
-	}
 
 	.cw-level {
 		margin-left: auto;
@@ -1664,33 +1613,10 @@
 		min-width: 0;
 	}
 
-	.mic-bar {
-		display: inline-flex;
-		gap: 2px;
-		align-items: flex-end;
-		height: 12px;
-	}
 
-	.mic-bar i {
-		display: block;
-		width: 5px;
-		height: 100%;
-		border-radius: 1px;
-		background: #1d2126;
-		transition: background 60ms linear;
-	}
 
-	.mic-bar i.on {
-		background: var(--accent);
-	}
 
-	.mic-bar i:nth-child(5).on {
-		background: #e0533d;
-	}
 
-	.mic-bar.silent i:first-child {
-		background: #3a2018;
-	}
 
 	.error {
 		margin: 0;

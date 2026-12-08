@@ -9,13 +9,20 @@
 set -e
 
 if git diff --cached --name-only | grep -qE '\.rs$|Cargo\.(toml|lock)$'; then
-    echo "pre-commit: rust"
-    cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace --quiet
+	echo "pre-commit: rust"
+	cargo fmt --all -- --check
+	cargo clippy --workspace --all-targets -- -D warnings
+	cargo test --workspace --quiet
 fi
 
 if git diff --cached --name-only | grep -qE '^apps/web/'; then
-    echo "pre-commit: web"
-    ( cd apps/web && node --experimental-strip-types tests/cw.test.mjs )
+	# A missing interpreter is not a failing test. Blocking a commit because
+	# this machine's PATH lacks node would teach everyone to pass --no-verify,
+	# which is worse than not checking at all.
+	if command -v node >/dev/null 2>&1; then
+		echo "pre-commit: web"
+		( cd apps/web && node --experimental-strip-types tests/cw.test.mjs )
+	else
+		echo "pre-commit: web tests skipped, node not on PATH"
+	fi
 fi
