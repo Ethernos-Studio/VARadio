@@ -267,16 +267,17 @@ impl Station {
     /// puts a step into the spectrum, which is heard as a click on every dot and
     /// is the reason real transmitters shape the edges over a few milliseconds.
     /// Five milliseconds is the usual figure and it is what this uses.
-    fn key_envelope(&mut self) -> f32 {
-        let target = if self.ptt { 1.0 } else { 0.0 };
+    ///
+    /// `want` is the key's state at this sample, which is what lets the client
+    /// drive the keying: the envelope is stepped once per sample rather than
+    /// once per block, so a dot is as many samples as the operator made it.
+    fn key_step(&mut self, want: bool) -> f32 {
+        let target = if want { 1.0 } else { 0.0 };
         let step = 1.0 / (0.005 * SAMPLE_RATE as f32);
-        // `out` is unused; the envelope is returned, not accumulated here.
-        for _ in 0..BLOCK {
-            if self.key < target {
-                self.key = (self.key + step).min(target);
-            } else if self.key > target {
-                self.key = (self.key - step).max(target);
-            }
+        if self.key < target {
+            self.key = (self.key + step).min(target);
+        } else if self.key > target {
+            self.key = (self.key - step).max(target);
         }
         self.key
     }
@@ -407,8 +408,19 @@ impl Shard {
                 // heard as a note at an offset and is silent exactly on
                 // frequency. That falls out of the mixer; all this has to do is
                 // put a carrier on the air.
-                for sample in samples.iter_mut() {
-                    *sample = Complex::new(station.key_envelope(), 0.0);
+                // The client may send its keying as audio: one sample per key
+                // position, generated at the sample rate, so a dot is as many
+                // samples as the operator made it rather than as many as the
+                // network happened to deliver. With no such audio the key
+                // follows PTT, which is what a straight key does.
+                let driven = audio.iter().any(|s| s.abs() > 0.01);
+                for (index, sample) in samples.iter_mut().enumerate() {
+                    let want = if driven {
+                        audio[index].abs() > 0.01
+                    } else {
+                        station.ptt
+                    };
+                    *sample = Complex::new(station.key_step(want), 0.0);
                 }
             } else {
                 station.modulator.set_upper(station.rig.mode == Mode::Usb);
@@ -942,7 +954,7 @@ mod tests {
     /// follows the operator rather than the network. The test is simply that a
     /// loud block closes the key and a silent one opens it.
     #[test]
-    #[ignore = "known broken: the carrier does not drop when the keying samples go quiet"]
+    #[ignore = "known broken: the keying samples never reach the transmit branch"]
     fn the_client_can_drive_the_key_with_samples() {
         let mut shard = Shard::new(55);
         let tx = shard.add_station("Q1CW");
