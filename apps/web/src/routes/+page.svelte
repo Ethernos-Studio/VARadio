@@ -6,6 +6,7 @@
 	import KeyPanel from '../lib/components/KeyPanel.svelte';
 	import MetersPanel from '../lib/components/MetersPanel.svelte';
 	import ScopeBar from '../lib/components/ScopeBar.svelte';
+	import RigPanel from '../lib/components/RigPanel.svelte';
 	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
@@ -851,96 +852,29 @@
 
 	<section class="console">
 		<div class="panel">
-			<div class="row bands">
-				{#each BANDS as b (b.id)}
-					<button class="chip-btn" class:active={b.id === band.id} onclick={() => setBand(b)}>
-						{b.label}
-					</button>
-				{/each}
-			</div>
-
-			<div class="row">
-				<span class="caption">模式</span>
-				<div class="segmented">
-					<button class:active={mode === MODE.LSB} onclick={() => setMode(MODE.LSB)}>LSB</button>
-					<button class:active={mode === MODE.USB} onclick={() => setMode(MODE.USB)}>USB</button>
-					<button class:active={mode === MODE.CW} onclick={() => setMode(MODE.CW)}>CW</button>
-					<button class="disabled" disabled title="M3">FM</button>
-				</div>
-			</div>
-
-			<div class="row">
-				<span class="caption">带宽</span>
-				<div class="segmented">
-					{#each (mode === MODE.CW ? [500, 800, 1200] : [1800, 2400, 3000]) as bw (bw)}
-						<button class:active={bandwidth === bw} onclick={() => setBandwidth(bw)}>
-							{bw / 1000}k
-						</button>
-					{/each}
-				</div>
-			</div>
-
-			<div class="row">
-				<span class="caption">功率</span>
-				<input
-					class="slider"
-					type="range"
-					min="5"
-					max="100"
-					step="5"
-					value={power}
-					oninput={(e) => setPower(Number(e.currentTarget.value))}
-				/>
-				<span class="mono value">{power} W</span>
-			</div>
-
-			<div class="row">
-				<span class="caption">QTH</span>
-				<div class="coords">
-					<label>
-						<span>纬度</span>
-						<input
-							type="number"
-							step="0.0001"
-							min="-90"
-							max="90"
-							bind:value={qthLat}
-							onchange={() => {
-								qthPreset = -1;
-								applyQth();
-							}}
-						/>
-					</label>
-					<label>
-						<span>经度</span>
-						<input
-							type="number"
-							step="0.0001"
-							min="-180"
-							max="180"
-							bind:value={qthLon}
-							onchange={() => {
-								qthPreset = -1;
-								applyQth();
-							}}
-						/>
-					</label>
-				</div>
-			</div>
-
-			<div class="row">
-				<span class="caption">预设</span>
-				<select
-					value={qthPreset}
-					onchange={(e) => pickPreset(Number(e.currentTarget.value))}
-				>
-					<option value={-1}>自定义</option>
-					{#each QTHS as here, index (here.name)}
-						<option value={index}>{here.name}</option>
-					{/each}
-				</select>
-				<span class="mono value">{authResult?.callsign ?? '—'}</span>
-			</div>
+			<RigPanel
+				bands={BANDS}
+				{band}
+				{mode}
+				{bandwidth}
+				{power}
+				places={QTHS}
+				preset={qthPreset}
+				lat={qthLat}
+				lon={qthLon}
+				callsign={authResult?.callsign ?? ''}
+				onBand={setBand}
+				onMode={setMode}
+				onBandwidth={setBandwidth}
+				onPower={setPower}
+				onPreset={pickPreset}
+				onPosition={(nextLat, nextLon) => {
+					qthLat = nextLat;
+					qthLon = nextLon;
+					qthPreset = -1;
+					applyQth();
+				}}
+			/>
 
 			{#if mode === MODE.CW}
 				<KeyPanel
@@ -1340,54 +1274,12 @@
 		flex: 1;
 	}
 
-	.bands {
-		flex-wrap: wrap;
-		gap: 5px;
-	}
 
-	.chip-btn {
-		padding: 4px 9px;
-		font-family: var(--mono);
-		font-size: 11.5px;
-		border-radius: 2px;
-		background: #10141a;
-		border: 1px solid var(--line);
-		color: var(--text-dim);
-	}
 
-	.chip-btn.active {
-		border-color: var(--accent-dim);
-		color: var(--accent);
-		background: rgba(255, 176, 32, 0.08);
-	}
 
-	.segmented {
-		display: flex;
-		gap: 4px;
-		flex: 1;
-	}
 
-	.segmented button {
-		flex: 1;
-		padding: 5px 0;
-		font-family: var(--mono);
-		font-size: 12px;
-		border-radius: 2px;
-		background: #10141a;
-		border: 1px solid var(--line);
-		color: var(--text-dim);
-	}
 
-	.segmented button.active {
-		border-color: var(--accent-dim);
-		color: var(--accent);
-		background: rgba(255, 176, 32, 0.08);
-	}
 
-	.segmented button.disabled {
-		opacity: 0.35;
-		cursor: not-allowed;
-	}
 
 	.slider {
 		flex: 1;
@@ -1477,32 +1369,9 @@
 
 
 
-	.coords {
-		display: flex;
-		gap: 10px;
-		flex: 1;
-	}
 
-	.coords label {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		flex: 1;
-		min-width: 0;
-	}
 
-	.coords label span {
-		font-size: 10.5px;
-		color: var(--text-faint);
-		flex: none;
-	}
 
-	.coords input {
-		font-family: var(--mono);
-		font-size: 12px;
-		padding: 5px 7px;
-		min-width: 0;
-	}
 
 
 
