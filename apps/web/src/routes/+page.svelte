@@ -3,6 +3,7 @@
 	import FrameLog from '../lib/components/FrameLog.svelte';
 	import Scope from '../lib/components/Scope.svelte';
 	import { CwDecoder } from '../lib/cw';
+	import KeyPanel from '../lib/components/KeyPanel.svelte';
 	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
@@ -984,46 +985,15 @@
 			</div>
 
 			{#if mode === MODE.CW}
-				<div class="paddles">
-					<button
-						class="paddle"
-						class:live={transmitting}
-						onpointerdown={(e) => {
-							e.preventDefault();
-							startKeying('dit');
-						}}
-						onpointerup={stopKeying}
-						onpointerleave={stopKeying}
-						disabled={connState !== 'ready'}
-					>
-						<b>·</b><small>点</small>
-					</button>
-					<button
-						class="paddle"
-						class:live={transmitting}
-						onpointerdown={(e) => {
-							e.preventDefault();
-							startKeying('dah');
-						}}
-						onpointerup={stopKeying}
-						onpointerleave={stopKeying}
-						disabled={connState !== 'ready'}
-					>
-						<b>—</b><small>划</small>
-					</button>
-				</div>
-				<div class="row">
-					<span class="caption">速度</span>
-					<input
-						class="slider"
-						type="range"
-						min="5"
-						max="30"
-						value={wpm}
-						oninput={(e) => (wpm = Number(e.currentTarget.value))}
-					/>
-					<span class="mono value">{wpm} WPM</span>
-				</div>
+				<KeyPanel
+					enabled={connState === 'ready'}
+					{transmitting}
+					send={(block) => client?.sendAudio(block)}
+					sidetone={(on) => radioAudio?.setSidetone(on)}
+					keyOn={pttDown}
+					keyOff={pttUp}
+					sendText={() => {}}
+				/>
 			{:else}
 				<button
 					class="ptt"
@@ -1692,39 +1662,6 @@
 		font-size: 12px;
 		padding: 5px 7px;
 		min-width: 0;
-	}
-
-	.paddles {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 8px;
-	}
-
-	.paddle {
-		display: flex;
-		align-items: baseline;
-		justify-content: center;
-		gap: 8px;
-		padding: 18px;
-		font-family: var(--mono);
-		font-size: 22px;
-		color: var(--accent);
-		background: var(--panel-2);
-		border: 1px solid var(--line-bright);
-		border-radius: 3px;
-		cursor: pointer;
-		touch-action: none;
-		user-select: none;
-	}
-
-	.paddle small {
-		font-size: 10px;
-		color: var(--text-faint);
-	}
-
-	.paddle.live {
-		background: var(--bad-dim);
-		border-color: var(--bad);
 	}
 
 	.mic-bar {
