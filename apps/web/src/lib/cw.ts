@@ -76,6 +76,7 @@ export class CwDecoder {
 	private runStart = 0;
 	private samples = 0;
 	private marks = '';
+	private flushed = true;
 
 	/** Forget everything, e.g. on a retune. */
 	reset(): void {
@@ -132,10 +133,24 @@ export class CwDecoder {
 
 		this.samples += block.length;
 		if (on !== this.keyed) {
-			if (this.keyed) this.endMark(this.samples - this.runStart);
-			else this.endGap(this.samples - this.runStart);
+			if (this.keyed) {
+				this.endMark(this.samples - this.runStart);
+				this.flushed = false;
+			}
 			this.runStart = this.samples;
 			this.keyed = on;
+		}
+
+		// A character is finished by silence, not by the next character.*
+		// Waiting for the next mark means the last thing anybody sends is
+		// never printed, which reads exactly like a decoder that does nothing.
+		if (!this.keyed && !this.flushed) {
+			const silent = this.samples - this.runStart;
+			if (silent > this.dot * 1.8) {
+				this.flush();
+				this.flushed = true;
+				if (silent > this.dot * 6 && !this.text.endsWith(' ')) this.text += ' ';
+			}
 		}
 		this.level = tone;
 	}
@@ -166,7 +181,7 @@ export class CwDecoder {
 		this.marks += dot;
 	}
 
-	private endGap(length: number): void {
+	private endGapUnused(length: number): void {
 		// A gap of three dots is the space between letters; seven is a word.
 		if (length > this.dot * 6) {
 			this.flush();
@@ -176,8 +191,7 @@ export class CwDecoder {
 			// on the standard, and waiting for a textbook gap loses characters.
 			this.flush();
 		}
-		// Keep only the tail: a decode strip is a window, not an archive.
-		if (this.text.length > 80) this.text = this.text.slice(-80);
+
 	}
 
 	private flush(): void {

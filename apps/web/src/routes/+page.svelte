@@ -95,6 +95,7 @@
 	const cw = new CwDecoder();
 	let cwText = $state('');
 	let cwLevel = $state(0);
+	let cwStrip = $state<HTMLElement | null>(null);
 	let playbackReady = $state(false);
 	let micReady = $state(false);
 	let micNote = $state('');
@@ -326,6 +327,7 @@
 					if (mode === MODE.CW && !transmitting) {
 						cw.push(samples);
 						cwText = cw.decoded;
+						if (cwStrip) cwStrip.scrollLeft = cwStrip.scrollWidth;
 						cwLevel = Math.round(cw.tone);
 					}
 				},
@@ -450,7 +452,6 @@
 	}
 
 	function tune(hz: number) {
-		resetDecode();
 		const clamped = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, Math.round(hz)));
 		// A click inside the display lands inside the display, so the view stays
 		// put — that is the whole point of a marker. But a nudge of the 1 MHz
@@ -537,7 +538,6 @@
 	}
 
 	function setBand(next: Band) {
-		resetDecode();
 		pushRig({ rxFreqHz: next.dial, txFreqHz: next.dial, mode: next.mode });
 		// A band change is a change of scene, not a nudge of the dial, so the
 		// display follows it.
@@ -595,6 +595,16 @@
 			keyTimer = null;
 		}
 		pttUp();
+	}
+
+	// A test hook: lets a probe push synthetic CW into the decoder, so the
+	// algorithm can be checked without a second radio and a second person.
+	if (typeof window !== 'undefined') {
+		(window as unknown as Record<string, unknown>).__cwTest = (block: Int16Array) => {
+			cw.push(block);
+			cwText = cw.decoded;
+			return { text: cw.decoded, level: Math.round(cw.tone) };
+		};
 	}
 
 	function pttDown() {
@@ -803,7 +813,7 @@
 		{#if mode === MODE.CW}
 			<div class="passband">
 				<span class="caption">抄收</span>
-				<span class="cw-text">{cwText || '等待信号…'}</span>
+				<span class="cw-text" bind:this={cwStrip}>{cwText || '等待信号…'}</span>
 				<span class="mono cw-level">{cwLevel}</span>
 			</div>
 		{/if}
@@ -1616,6 +1626,12 @@
 	}
 
 	.cw-text {
+		flex: 1;
+		min-width: 0;
+		overflow-x: auto;
+		overflow-y: hidden;
+		white-space: nowrap;
+		padding-bottom: 2px;
 		font-family: var(--mono);
 		font-size: 13px;
 		letter-spacing: 0.1em;
