@@ -114,12 +114,20 @@ export class CwDecoder {
 			if (level > tone) tone = level;
 		}
 
-		// A noise floor that follows the quiet parts and ignores the loud ones.
-		this.noise = this.keyed ? this.noise : this.noise * 0.98 + tone * 0.02;
-		// A high absolute floor. A detector that opens on noise prints a wall of
-		// characters that mean nothing, and silence when unsure is the only
-		// honest default.
-		const threshold = Math.max(this.noise * 4.0, 900);
+		// The noise floor follows the quiet, and only the quiet.
+		//
+		// It used to learn from every block that was not keyed, which is a trap:
+		// once the threshold is a little too high the detector never keys, so
+		// every block counts as "quiet", so the signal itself is learned as
+		// noise, so the threshold rises further. That loop ends with a strong
+		// tone on the meter and nothing on the screen. A noise floor is the
+		// *minimum* of what has been heard, never the average.
+		this.noise =
+			tone < this.noise
+				? this.noise * 0.7 + tone * 0.3
+				: this.noise * 0.9995 + tone * 0.0005;
+		// A signal has to stand clear of that floor to be a mark.
+		const threshold = Math.max(this.noise * 3.0, 500);
 		const on = tone > threshold;
 
 		this.samples += block.length;

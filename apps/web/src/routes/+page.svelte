@@ -450,6 +450,7 @@
 	}
 
 	function tune(hz: number) {
+		resetDecode();
 		const clamped = Math.max(MIN_FREQ_HZ, Math.min(MAX_FREQ_HZ, Math.round(hz)));
 		// A click inside the display lands inside the display, so the view stays
 		// put — that is the whole point of a marker. But a nudge of the 1 MHz
@@ -524,7 +525,19 @@
 		cwText = '';
 	});
 
+	function resetDecode() {
+		cw.reset();
+		cwText = '';
+		cwLevel = 0;
+	}
+
+	function setMode2(next: number) {
+		resetDecode();
+		pushRig({ mode: next });
+	}
+
 	function setBand(next: Band) {
+		resetDecode();
 		pushRig({ rxFreqHz: next.dial, txFreqHz: next.dial, mode: next.mode });
 		// A band change is a change of scene, not a nudge of the dial, so the
 		// display follows it.
