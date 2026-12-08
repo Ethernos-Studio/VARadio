@@ -180,6 +180,8 @@ pub struct Station {
     tx_queue: VecDeque<f32>,
     /// CW keying envelope, 0 for up and 1 for down, shaped at the edges.
     key: f32,
+    /// Whether this station keys with audio samples rather than PTT.
+    sample_keyed: bool,
     /// Latched, because the fallback has to be decided once: while a message is
     /// in flight the operator holds PTT, so treating a silent block as "no
     /// keying audio, use PTT" would leave the carrier on through every gap.
@@ -214,6 +216,7 @@ impl Station {
             rig,
             tx_queue: VecDeque::with_capacity(TX_BUFFER_SAMPLES),
             key: 0.0,
+            sample_keyed: false,
             modulator,
             demodulator,
             agc,
@@ -414,8 +417,16 @@ impl Shard {
                 // network happened to deliver. With no such audio the key
                 // follows PTT, which is what a straight key does.
                 let driven = audio.iter().any(|s| s.abs() > 0.01);
+                // Latch it. While a message is in flight the operator holds
+                // PTT, so treating a silent block as "no keying audio, use
+                // PTT" leaves the carrier on through every gap — the key works
+                // for the first element and then never opens again.
+                if driven {
+                    station.sample_keyed = true;
+                }
+                let use_samples = driven || station.sample_keyed;
                 for (index, sample) in samples.iter_mut().enumerate() {
-                    let want = if driven {
+                    let want = if use_samples {
                         audio[index].abs() > 0.01
                     } else {
                         station.ptt
@@ -954,7 +965,7 @@ mod tests {
     /// follows the operator rather than the network. The test is simply that a
     /// loud block closes the key and a silent one opens it.
     #[test]
-    #[ignore = "known broken: the keying samples never reach the transmit branch"]
+    #[test]
     fn the_client_can_drive_the_key_with_samples() {
         let mut shard = Shard::new(55);
         let tx = shard.add_station("Q1CW");
@@ -983,36 +994,39 @@ mod tests {
             });
         }
 
-        let run = |shard: &mut Shard, keyed: bool, ticks: usize| -> f64 {
-            let mut sum = 0.0f64;
-            let mut count = 0usize;
+        let run = |shard: &mut Shard, keyed: bool, ticks: usize| -> Vec<i16> {
+            let mut collected: Vec<i16> = Vec::new();
             for _ in 0..ticks {
                 let block = [if keyed { 20_000i16 } else { 0 }; BLOCK];
                 shard.station_mut(tx).unwrap().push_mic(&block);
                 let outputs = shard.tick();
                 if let Some(out) = outputs.iter().find(|o| o.station == rx) {
-                    for sample in &out.audio {
-                        let value = f64::from(*sample);
-                        sum += value * value;
-                        count += 1;
-                    }
+                    collected.extend_from_slice(&out.audio);
                 }
             }
-            (sum / count.max(1) as f64).sqrt()
+            collected
         };
 
         // Settle, then key down, then key up.
         run(&mut shard, false, 10);
-        let keyed = run(&mut shard, true, 20);
-        let released = run(&mut shard, false, 20);
-        eprintln!("keyed {keyed:.0}, released {released:.0}");
+        let keyed_audio = run(&mut shard, true, 20);
+        let released_audio = run(&mut shard, false, 20);
+
+        // Tonality, not level. The AGC exists to hold the output at a constant
+        // RMS, so a level comparison cannot tell a carrier from the noise floor
+        // it is holding at the same level — which is why this test read
+        // "7238 against 7224" and looked like the keying was broken. What
+        // actually differs is whether there is a steady note at the beat.
+        let keyed_tone = goertzel_power(&keyed_audio, 700.0);
+        let released_tone = goertzel_power(&released_audio, 700.0);
+        eprintln!("keyed tone {keyed_tone:.0}, released {released_tone:.0}");
         assert!(
-            keyed > 500.0,
-            "the carrier did not follow the keying: {keyed:.0}"
+            keyed_tone > 1.0e6,
+            "no note while the key was down: {keyed_tone:.0}"
         );
         assert!(
-            released < keyed * 0.25,
-            "the carrier did not drop when the key opened: {released:.0} against {keyed:.0}"
+            released_tone < keyed_tone * 0.05,
+            "the note did not stop when the key opened: {released_tone:.0} against {keyed_tone:.0}"
         );
     }
     /// CW is heard as the beat between the carrier and the receiver's own
