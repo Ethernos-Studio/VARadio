@@ -577,23 +577,40 @@
 	 */
 	function startKeying(kind: 'dit' | 'dah') {
 		stopKeying();
-		const unit = unitMs();
-		const onMs = kind === 'dit' ? unit : unit * 3;
-		const cycle = () => {
-			pttDown();
-			keyTimer = setTimeout(() => {
-				pttUp();
-				keyTimer = setTimeout(cycle, unit);
-			}, onMs);
-		};
-		cycle();
+		pttDown();
+		// One block is 20 ms, which is one audio frame at 16 kHz.
+		const unit = Math.max(1, Math.round(unitMs() / 20));
+		const onBlocks = kind === 'dit' ? unit : unit * 3;
+		let keyed = true;
+		let remaining = onBlocks;
+		radioAudio?.setSidetone(true);
+		// The envelope is generated here, sample by sample, and sent to the
+		// transmitter as audio — not as a string of PTT toggles over the network.
+		// A round trip costs tens of milliseconds and one unit at twenty words a
+		// minute is sixty, so toggling per element puts the jitter straight into
+		// the dots and dashes. Generating the envelope makes the timing as exact
+		// as the sidetone the operator hears.
+		keyTimer = setInterval(() => {
+			const block = new Int16Array(320);
+			if (keyed) block.fill(20_000);
+			client?.sendAudio(block);
+			remaining -= 1;
+			if (remaining <= 0) {
+				keyed = !keyed;
+				remaining = keyed ? onBlocks : unit;
+				radioAudio?.setSidetone(keyed);
+			}
+		}, 20);
 	}
 
 	function stopKeying() {
 		if (keyTimer !== null) {
-			clearTimeout(keyTimer);
+			clearInterval(keyTimer as ReturnType<typeof setInterval>);
 			keyTimer = null;
 		}
+		radioAudio?.setSidetone(false);
+		// Drop the carrier now rather than when the queued envelope runs out.
+		client?.sendAudio(new Int16Array(320));
 		pttUp();
 	}
 
