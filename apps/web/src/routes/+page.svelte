@@ -5,6 +5,7 @@
 	import { CwDecoder } from '../lib/cw';
 	import KeyPanel from '../lib/components/KeyPanel.svelte';
 	import MetersPanel from '../lib/components/MetersPanel.svelte';
+	import ScopeBar from '../lib/components/ScopeBar.svelte';
 	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
@@ -829,62 +830,18 @@
 			{bandPlan}
 		/>
 
-		{#if mode === MODE.CW}
-			<div class="passband">
-				<span class="caption">抄收</span>
-				<span class="cw-text" bind:this={cwStrip}>{cwText || '等待信号…'}</span>
-				<span class="mono cw-level">{cwLevel}</span>
-			</div>
-		{/if}
+		<ScopeBar
+			{rig}
+			{freq}
+			{bandwidth}
+			bandLabel={band.label}
+			{contributors}
+			cwMode={mode === MODE.CW}
+			{cwText}
+			{cwLevel}
+			strip={cwStrip}
+		/>
 
-		<div class="passband">
-			<span class="caption">传播</span>
-			{#if rig && rig.muf1500Hz > 0}
-				<span class="mono prop">
-					foF2 {(rig.foF2Hz / 1e6).toFixed(1)}
-					<em>MHz</em>
-				</span>
-				<span class="mono prop">
-					MUF(1500 km) {(rig.muf1500Hz / 1e6).toFixed(1)}
-					<em>MHz</em>
-				</span>
-				<span class="chip" class:muted={freq > rig.muf1500Hz}>
-					<b>{band.label}</b>
-					{freq > rig.muf1500Hz ? '超出 MUF · 通不了' : '低于 MUF · 可通'}
-				</span>
-			{:else}
-				<span class="quiet">等待电波环境…</span>
-			{/if}
-		</div>
-
-		<div class="passband">
-			<span class="caption">通带内</span>
-			{#if contributors.length === 0}
-				<span class="quiet">只有噪声</span>
-			{:else}
-				{#each contributors as contributor (contributor.stationId)}
-					{@const inPassband = Math.abs(contributor.offsetHz) * 2 <= bandwidth}
-					<span class="chip" class:muted={!inPassband}>
-						<b>{contributor.callsign}</b>
-						{modeName(contributor.mode)}
-						<span class="offset"
-							>{contributor.offsetHz >= 0 ? '+' : ''}{contributor.offsetHz} Hz</span
-						>
-						{#if inPassband}
-							<span class="level">{contributor.levelDbm} dBm</span>
-							<span class="snr">SNR {(contributor.snrDbX10 / 10).toFixed(0)} dB</span>
-						{:else}
-							<span class="snr">带外 · 调到 {(freq + contributor.offsetHz) / 1e6 > 0
-								? ((freq + contributor.offsetHz) / 1e6).toFixed(4)
-								: '—'}</span>
-						{/if}
-						{#if contributor.distanceKm > 0}
-							<span class="snr">{contributor.distanceKm} km</span>
-						{/if}
-					</span>
-				{/each}
-			{/if}
-		</div>
 
 		<details class="log">
 			<summary>协议日志 · {entries.length} 帧</summary>
@@ -1343,17 +1300,6 @@
 		min-width: 0;
 	}
 
-	.passband {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-wrap: wrap;
-		padding: 10px 12px;
-		background: var(--panel);
-		border: 1px solid var(--line);
-		border-radius: 3px;
-		min-height: 42px;
-	}
 
 	.caption {
 		font-size: 10px;
@@ -1363,39 +1309,11 @@
 		flex: none;
 	}
 
-	.quiet {
-		font-size: 12px;
-		color: var(--text-faint);
-	}
 
-	.chip {
-		display: inline-flex;
-		align-items: baseline;
-		gap: 7px;
-		font-family: var(--mono);
-		font-size: 11.5px;
-		padding: 3px 9px;
-		border-radius: 2px;
-		border: 1px solid var(--line-bright);
-		color: var(--text-dim);
-	}
 
-	.chip b {
-		color: var(--accent);
-	}
 
-	.chip.muted {
-		opacity: 0.6;
-	}
 
-	.chip .level {
-		color: var(--text);
-	}
 
-	.chip .snr {
-		color: var(--text-faint);
-		font-size: 10.5px;
-	}
 
 	.panel {
 		display: flex;
@@ -1555,36 +1473,9 @@
 	}
 
 
-	.cw-level {
-		margin-left: auto;
-		font-size: 10px;
-		color: var(--text-faint);
-	}
 
-	.cw-text {
-		flex: 1;
-		min-width: 0;
-		overflow-x: auto;
-		overflow-y: hidden;
-		white-space: nowrap;
-		padding-bottom: 2px;
-		font-family: var(--mono);
-		font-size: 13px;
-		letter-spacing: 0.1em;
-		color: var(--accent);
-		white-space: pre-wrap;
-	}
 
-	.prop {
-		color: var(--text);
-		font-size: 11px;
-	}
 
-	.prop em {
-		font-style: normal;
-		color: var(--text-faint);
-		font-size: 9.5px;
-	}
 
 	.coords {
 		display: flex;
