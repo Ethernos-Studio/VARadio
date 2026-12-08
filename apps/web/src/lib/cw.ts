@@ -166,3 +166,33 @@ export class CwDecoder {
 		}
 	}
 }
+
+/** Reverse of the table, for sending rather than copying. */
+const TO_MORSE: Record<string, string> = Object.fromEntries(
+	Object.entries(MORSE).map(([code, letter]) => [letter, code])
+);
+
+/**
+ * Turn text into a keying pattern, one entry per element.
+ *
+ * Units, not milliseconds: the caller decides how long a unit is, because the
+ * speed belongs to the operator and the proportions belong to Morse.
+ */
+export function encodeMorse(text: string): { units: number; keyed: boolean }[] {
+	const out: { units: number; keyed: boolean }[] = [];
+	for (const raw of text.toUpperCase()) {
+		if (raw === ' ') {
+			out.push({ units: 7, keyed: false });
+			continue;
+		}
+		const code = TO_MORSE[raw];
+		if (!code) continue;
+		for (let i = 0; i < code.length; i += 1) {
+			out.push({ units: code[i] === '.' ? 1 : 3, keyed: true });
+			out.push({ units: 1, keyed: false });
+		}
+		// The last gap of a character is three units, not one.
+		out[out.length - 1] = { units: 3, keyed: false };
+	}
+	return out;
+}
