@@ -60,20 +60,20 @@
 		onPosition: (lat: number, lon: number) => void;
 	} = $props();
 
-	// Local mirrors so the fields can be edited without a message per keystroke.
-	let latText = $state(String(lat));
-	let lonText = $state(String(lon));
-
-	$effect(() => {
-		latText = String(lat);
-		lonText = String(lon);
-	});
+	// The fields hold a draft while the operator is typing and show the
+	// server's value the rest of the time. Initialising state from a prop
+	// captures only the first render — which is why Svelte warns about it, and
+	// why a retune that changed the position would never reach the box.
+	let draftLat = $state<string | null>(null);
+	let draftLon = $state<string | null>(null);
+	const latText = $derived(draftLat ?? String(lat));
+	const lonText = $derived(draftLon ?? String(lon));
 
 	function commitPosition() {
 		const nextLat = Math.max(-90, Math.min(90, Number(latText) || 0));
 		const nextLon = Math.max(-180, Math.min(180, Number(lonText) || 0));
-		latText = String(nextLat);
-		lonText = String(nextLon);
+		draftLat = null;
+		draftLon = null;
 		onPosition(nextLat, nextLon);
 	}
 </script>
@@ -124,11 +124,27 @@
 	<div class="coords">
 		<label>
 			<span>纬度</span>
-			<input type="number" step="0.0001" min="-90" max="90" bind:value={latText} onchange={commitPosition} />
+			<input
+				type="number"
+				step="0.0001"
+				min="-90"
+				max="90"
+				value={latText}
+				oninput={(e) => (draftLat = e.currentTarget.value)}
+				onchange={commitPosition}
+			/>
 		</label>
 		<label>
 			<span>经度</span>
-			<input type="number" step="0.0001" min="-180" max="180" bind:value={lonText} onchange={commitPosition} />
+			<input
+				type="number"
+				step="0.0001"
+				min="-180"
+				max="180"
+				value={lonText}
+				oninput={(e) => (draftLon = e.currentTarget.value)}
+				onchange={commitPosition}
+			/>
 		</label>
 	</div>
 </div>

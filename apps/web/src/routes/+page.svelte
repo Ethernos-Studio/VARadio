@@ -1477,30 +1477,14 @@
 			gap: 10px;
 		}
 
-		.segmented button {
-			padding: 10px 0;
-			font-size: 13px;
-		}
 
-		.chip-btn {
-			padding: 8px 11px;
-			font-size: 12px;
-		}
 
 		.ptt {
 			padding: 22px;
 			font-size: 17px;
 		}
 
-		.row select,
-		.row input:not(.slider) {
-			font-size: 13px;
-			padding: 8px 9px;
-		}
 
-		.coords label span {
-			display: none;
-		}
 
 		footer {
 			padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
