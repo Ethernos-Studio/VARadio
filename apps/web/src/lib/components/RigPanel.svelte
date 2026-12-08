@@ -177,14 +177,14 @@
 	.caption {
 		flex: none;
 		width: 34px;
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 	}
 
 	.chip-btn {
 		padding: 4px 9px;
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-dim);
 		background: var(--panel-2);
 		border: 1px solid var(--line);
@@ -210,7 +210,7 @@
 
 	.segmented button {
 		padding: 5px 0;
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text-dim);
 		background: var(--panel-2);
 		border: 0;
@@ -249,7 +249,7 @@
 	}
 
 	.coords span {
-		font-size: 10px;
+		font-size: var(--text-xs);
 		color: var(--text-faint);
 		flex: none;
 	}
@@ -259,7 +259,7 @@
 		min-width: 0;
 		padding: 4px 6px;
 		font-family: var(--mono);
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text);
 		background: var(--bg);
 		border: 1px solid var(--line);
@@ -269,7 +269,7 @@
 		flex: 1;
 		min-width: 0;
 		padding: 5px 6px;
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text);
 		background: var(--bg);
 		border: 1px solid var(--line);
@@ -281,7 +281,7 @@
 
 	.value {
 		flex: none;
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text);
 	}
 </style>

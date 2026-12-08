@@ -98,7 +98,7 @@
 		gap: 10px;
 		flex-wrap: wrap;
 		padding: 6px 10px;
-		font-size: 11px;
+		font-size: var(--text-sm);
 		background: var(--panel);
 		border: 1px solid var(--line);
 		border-radius: 2px;
@@ -106,7 +106,7 @@
 	}
 
 	.caption {
-		font-size: 10px;
+		font-size: var(--text-xs);
 		letter-spacing: 0.06em;
 		color: var(--text-faint);
 		flex: none;
@@ -129,14 +129,14 @@
 		white-space: nowrap;
 		padding-bottom: 2px;
 		font-family: var(--mono);
-		font-size: 13px;
+		font-size: var(--text-md);
 		letter-spacing: 0.1em;
 		color: var(--accent);
 	}
 
 	.cw-level {
 		margin-left: auto;
-		font-size: 10px;
+		font-size: var(--text-xs);
 		color: var(--text-faint);
 	}
 
@@ -147,7 +147,7 @@
 	.prop em {
 		font-style: normal;
 		color: var(--text-faint);
-		font-size: 9.5px;
+		font-size: var(--text-xs);
 	}
 
 	.chip {
@@ -158,7 +158,7 @@
 		background: var(--panel-2);
 		border: 1px solid var(--line-bright);
 		border-radius: 2px;
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-dim);
 	}
 
@@ -174,7 +174,7 @@
 	.chip .offset,
 	.chip .snr {
 		font-family: var(--mono);
-		font-size: 10px;
+		font-size: var(--text-xs);
 		color: var(--text-faint);
 	}
 

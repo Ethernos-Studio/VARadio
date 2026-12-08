@@ -68,14 +68,14 @@
 	}
 
 	.caption {
-		font-size: 10px;
+		font-size: var(--text-xs);
 		letter-spacing: 0.06em;
 		color: var(--text-faint);
 	}
 
 	.mono {
 		font-family: var(--mono);
-		font-size: 13px;
+		font-size: var(--text-md);
 		color: var(--text);
 		font-variant-numeric: tabular-nums;
 	}
@@ -111,7 +111,7 @@
 		padding: 7px 9px;
 		border-left: 2px solid var(--accent-dim);
 		background: rgba(255, 176, 32, 0.05);
-		font-size: 11px;
+		font-size: var(--text-sm);
 		line-height: 1.6;
 		color: #c79a4a;
 	}

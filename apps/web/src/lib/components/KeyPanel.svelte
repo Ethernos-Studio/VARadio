@@ -242,7 +242,7 @@
 
 	.modes button {
 		padding: 6px 0;
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text-dim);
 		background: var(--panel);
 		border: 0;
@@ -270,7 +270,7 @@
 		gap: 8px;
 		padding: 14px;
 		font-family: var(--mono);
-		font-size: 20px;
+		font-size: var(--text-xl);
 		color: var(--accent);
 		background: var(--panel);
 		border: 0;
@@ -281,14 +281,14 @@
 
 	.key {
 		width: 100%;
-		font-size: 14px;
+		font-size: var(--text-md);
 		color: var(--text);
 	}
 
 	.paddle small,
 	.key small {
 		font-family: var(--sans);
-		font-size: 10px;
+		font-size: var(--text-xs);
 		color: var(--text-faint);
 	}
 
@@ -308,7 +308,7 @@
 		min-width: 0;
 		padding: 7px 8px;
 		font-family: var(--mono);
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text);
 		background: var(--bg);
 		border: 1px solid var(--line);
@@ -316,7 +316,7 @@
 
 	.text button {
 		padding: 0 12px;
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text);
 		background: var(--panel-2);
 		border: 1px solid var(--line-bright);
@@ -327,7 +327,7 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 	}
 
@@ -342,12 +342,12 @@
 	}
 
 	.speed .unit {
-		font-size: 9px;
+		font-size: var(--text-xs);
 	}
 
 	kbd {
 		font-family: var(--mono);
-		font-size: 9px;
+		font-size: var(--text-xs);
 		padding: 0 2px;
 		border: 1px solid var(--line-bright);
 	}

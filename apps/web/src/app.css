@@ -19,7 +19,19 @@
 	--mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
 	--sans: system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
 		'Microsoft YaHei', sans-serif;
+
+	/* Three sizes, three spacings, one radius. An instrument is dense, and the
+	   way to be dense consistently is to have few choices, not many. Anything
+	   that needs a fourth size is usually something that should not be there. */
+	--text-xs: 9.5px;
+	--text-sm: 11px;
+	--text-md: 12.5px;
+	--space-1: 4px;
+	--space-2: 7px;
+	--space-3: 12px;
+	--radius: 2px;
 }
+
 
 * {
 	box-sizing: border-box;

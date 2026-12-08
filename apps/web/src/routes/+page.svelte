@@ -1013,13 +1013,13 @@
 	}
 
 	h1 {
-		font-size: 16px;
+		font-size: var(--text-lg);
 		letter-spacing: 0.06em;
 	}
 
 	.brand p {
 		margin: 0;
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 	}
 
@@ -1034,7 +1034,7 @@
 		display: inline-flex;
 		align-items: baseline;
 		font-family: var(--mono);
-		font-size: 30px;
+		font-size: var(--text-dial);
 		letter-spacing: 0.03em;
 		color: var(--accent);
 		text-shadow: 0 0 22px rgba(255, 176, 32, 0.28);
@@ -1086,13 +1086,13 @@
 	.unit,
 	.bw {
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 	}
 
 	.mode {
 		font-family: var(--mono);
-		font-size: 13px;
+		font-size: var(--text-md);
 		color: var(--text);
 		border: 1px solid var(--line-bright);
 		border-radius: 2px;
@@ -1110,7 +1110,7 @@
 		display: flex;
 		gap: 14px;
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-dim);
 		font-variant-numeric: tabular-nums;
 	}
@@ -1123,20 +1123,20 @@
 
 	.readouts i {
 		font-style: normal;
-		font-size: 9px;
+		font-size: var(--text-xs);
 		letter-spacing: 0.08em;
 		color: var(--text-faint);
 	}
 
 	.smeter .label {
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 	}
 
 	.smeter .value {
 		font-family: var(--mono);
-		font-size: 16px;
+		font-size: var(--text-lg);
 		color: var(--text);
 		min-width: 62px;
 	}
@@ -1161,7 +1161,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text-dim);
 		padding: 5px 13px 5px 10px;
 		border: 1px solid var(--line);
@@ -1176,7 +1176,7 @@
 
 	.status .detail {
 		font-family: var(--mono);
-		font-size: 10.5px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1236,7 +1236,7 @@
 
 
 	.caption {
-		font-size: 10px;
+		font-size: var(--text-xs);
 		letter-spacing: 0.11em;
 		text-transform: uppercase;
 		color: var(--text-faint);
@@ -1291,7 +1291,7 @@
 	}
 
 	.value {
-		font-size: 12px;
+		font-size: var(--text-md);
 		color: var(--text);
 		min-width: 56px;
 		text-align: right;
@@ -1300,7 +1300,7 @@
 	.ptt {
 		margin-top: 4px;
 		padding: 16px;
-		font-size: 15px;
+		font-size: var(--text-md);
 		font-weight: 600;
 		letter-spacing: 0.08em;
 		border-radius: 3px;
@@ -1317,7 +1317,7 @@
 
 	.ptt small {
 		font-family: var(--mono);
-		font-size: 10px;
+		font-size: var(--text-xs);
 		font-weight: 400;
 		color: var(--text-faint);
 		border: 1px solid var(--line-bright);
@@ -1354,7 +1354,7 @@
 
 	.hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 		line-height: 1.6;
 	}
@@ -1380,7 +1380,7 @@
 
 	.error {
 		margin: 0;
-		font-size: 11.5px;
+		font-size: var(--text-sm);
 		color: #ff8b8b;
 		font-family: var(--mono);
 	}
@@ -1391,7 +1391,7 @@
 
 	.log summary {
 		cursor: pointer;
-		font-size: 11px;
+		font-size: var(--text-sm);
 		letter-spacing: 0.09em;
 		text-transform: uppercase;
 		color: var(--text-faint);
@@ -1424,7 +1424,7 @@
 		padding: 14px 24px 22px;
 		border-top: 1px solid var(--line);
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--text-sm);
 		color: var(--text-faint);
 	}
 
@@ -1439,7 +1439,7 @@
 		}
 
 		.freq {
-			font-size: 22px;
+			font-size: var(--text-xl);
 		}
 	}
 
@@ -1455,7 +1455,7 @@
 		}
 
 		.freq {
-			font-size: 21px;
+			font-size: var(--text-xl);
 		}
 
 		.smeter {
@@ -1481,7 +1481,7 @@
 
 		.ptt {
 			padding: 22px;
-			font-size: 17px;
+			font-size: var(--text-lg);
 		}
 
 
