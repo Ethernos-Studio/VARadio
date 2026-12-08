@@ -1,37 +1,44 @@
 :root {
-	/* A shack at night: near-black panels, amber meters, green for "on air". */
-	--bg: #08090c;
-	--bg-grid: #0c0e13;
-	--panel: #101318;
-	--panel-2: #151a21;
-	--line: #1e242e;
-	--line-bright: #2b3442;
-	--text: #dbe3ee;
-	--text-dim: #8794a6;
-	--text-faint: #566173;
-	--accent: #ffb020;
-	--accent-dim: #7a5410;
-	--ok: #35d07f;
-	--ok-dim: #14522f;
-	--bad: #ff5a5a;
-	--bad-dim: #5c1b1b;
-	--info: #4aa3ff;
-	--mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-	--sans: system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
-		'Microsoft YaHei', sans-serif;
+	/* SDR++'s palette, not a dashboard's.
+	 *
+	 * Neutral greys throughout: the only things that carry colour are the
+	 * spectrum, the waterfall and the level meters, because those are the only
+	 * things whose colour means something. A control that is merely "on" gets a
+	 * lighter grey, and the one genuinely selected thing gets blue — which is
+	 * exactly the arrangement in the program this is modelled on. */
+	--bg: #1a1a1a;
+	--bg-grid: #101010;
+	--panel: #282828;
+	--panel-2: #333333;
+	--header: #333333;
+	--line: #3a3a3a;
+	--line-bright: #4d4d4d;
+	--text: #ffffff;
+	--text-dim: #c0c0c0;
+	--text-faint: #8c8c8c;
+	--accent: #0084ff;
+	--accent-dim: #0068cc;
+	--ok: #4dbb4d;
+	--ok-dim: #235023;
+	--bad: #cc4a4a;
+	--bad-dim: #4a1e1e;
+	--info: #0084ff;
+	--mono: Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace;
+	--sans: 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
 
-	/* Three sizes, three spacings, one radius. An instrument is dense, and the
-	   way to be dense consistently is to have few choices, not many. Anything
-	   that needs a fourth size is usually something that should not be there. */
-	--text-xs: 9.5px;
+	/* Few sizes, few spacings, no radius. SDR++ is squarely rectangular
+	   everywhere, and so is this. */
+	--text-xs: 10px;
 	--text-sm: 11px;
-	--text-md: 12.5px;
-	--space-1: 4px;
-	--space-2: 7px;
-	--space-3: 12px;
-	--radius: 2px;
+	--text-md: 12px;
+	--text-lg: 15px;
+	--text-xl: 18px;
+	--text-dial: 26px;
+	--space-1: 3px;
+	--space-2: 6px;
+	--space-3: 9px;
+	--radius: 0;
 }
-
 
 * {
 	box-sizing: border-box;
@@ -42,12 +49,10 @@ body {
 	margin: 0;
 	padding: 0;
 	min-height: 100%;
-	/* A shack at night is flat and dark. No gradients, no grid: the only thing
-	   that should glow is the radio. */
 	background: var(--bg);
 	color: var(--text);
 	font-family: var(--sans);
-	font-size: 13px;
+	font-size: var(--text-md);
 	-webkit-font-smoothing: antialiased;
 }
 
@@ -55,7 +60,6 @@ h1,
 h2,
 h3 {
 	font-weight: 600;
-	letter-spacing: 0.01em;
 	margin: 0;
 }
 
@@ -74,83 +78,135 @@ code,
 	font-variant-numeric: tabular-nums;
 }
 
+/* A button is a rectangle with a one-pixel border and a flat fill. No gradient,
+   no radius, no lift on press: a control panel's buttons do not animate. */
 button {
 	font: inherit;
+	font-size: var(--text-sm);
 	cursor: pointer;
-	border-radius: 6px;
+	border-radius: 0;
 	border: 1px solid var(--line-bright);
 	background: var(--panel-2);
 	color: var(--text);
-	padding: 7px 14px;
-	transition:
-		background 120ms ease,
-		border-color 120ms ease,
-		transform 60ms ease;
+	padding: 3px 9px;
+	min-height: 21px;
 }
 
 button:hover:not(:disabled) {
-	background: #1b222c;
-	border-color: #3a4556;
+	background: #3d3d3d;
+	border-color: #5a5a5a;
 }
 
 button:active:not(:disabled) {
-	transform: translateY(1px);
+	background: #2a2a2a;
 }
 
 button:disabled {
-	opacity: 0.42;
+	color: var(--text-faint);
 	cursor: not-allowed;
 }
 
 button.primary {
-	background: linear-gradient(180deg, #2a2110, #1d170b);
-	border-color: var(--accent-dim);
-	color: var(--accent);
+	background: var(--accent-dim);
+	border-color: var(--accent);
+	color: #ffffff;
 }
 
 button.primary:hover:not(:disabled) {
-	background: linear-gradient(180deg, #362a14, #241b0d);
-	border-color: var(--accent);
+	background: #386db8;
 }
 
+/* Fields are darker than the panel they sit in, one pixel tall border, no
+   rounding and no glow on focus — SDR++ marks focus with the border only. */
 input,
 select {
 	font: inherit;
-	font-family: var(--mono);
-	background: #0b0e13;
+	font-size: var(--text-sm);
+	background: #1a1a1a;
 	color: var(--text);
 	border: 1px solid var(--line-bright);
-	border-radius: 6px;
-	padding: 7px 10px;
+	border-radius: 0;
+	padding: 2px 5px;
+	min-height: 21px;
 	width: 100%;
 }
 
 input:focus,
 select:focus {
 	outline: none;
-	border-color: var(--accent-dim);
-	box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.08);
+	border-color: var(--accent);
+}
+
+select {
+	padding-right: 2px;
+}
+
+/* SDR++'s sliders are a thin groove with a small square handle. */
+input[type='range'] {
+	-webkit-appearance: none;
+	appearance: none;
+	background: transparent;
+	border: 0;
+	padding: 0;
+	min-height: 18px;
+	height: 18px;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+	height: 4px;
+	background: #1a1a1a;
+	border: 1px solid var(--line-bright);
+}
+
+input[type='range']::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 10px;
+	height: 16px;
+	margin-top: -7px;
+	background: #c8c8c8;
+	border: 1px solid #6a6a6a;
+}
+
+input[type='range']::-moz-range-track {
+	height: 4px;
+	background: #1a1a1a;
+	border: 1px solid var(--line-bright);
+}
+
+input[type='range']::-moz-range-thumb {
+	width: 10px;
+	height: 16px;
+	border-radius: 0;
+	background: #c8c8c8;
+	border: 1px solid #6a6a6a;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+	width: auto;
+	min-height: 0;
+	accent-color: var(--accent);
 }
 
 ::selection {
-	background: rgba(255, 176, 32, 0.28);
+	background: var(--accent-dim);
 }
 
 ::-webkit-scrollbar {
-	width: 10px;
-	height: 10px;
+	width: 12px;
+	height: 12px;
 }
 
 ::-webkit-scrollbar-track {
-	background: transparent;
+	background: #1a1a1a;
 }
 
 ::-webkit-scrollbar-thumb {
-	background: #232b36;
-	border-radius: 6px;
-	border: 2px solid var(--panel);
+	background: #4a4a4a;
+	border: 1px solid #2b2b2b;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-	background: #2f3947;
+	background: #5c5c5c;
 }

@@ -188,7 +188,7 @@
 		color: var(--text-dim);
 		background: var(--panel-2);
 		border: 1px solid var(--line);
-		border-radius: 2px;
+		border-radius: 0;
 		cursor: pointer;
 	}
 

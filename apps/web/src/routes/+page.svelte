@@ -1222,7 +1222,7 @@
 		   the display taking everything else, because the display is what you
 		   look at. Grid areas rather than document order, so the controls come
 		   first on the screen and last in the markup. */
-		grid-template-columns: 264px minmax(0, 1fr);
+		grid-template-columns: 250px minmax(0, 1fr);
 		grid-template-areas: 'controls stage';
 		gap: 10px;
 		padding: 10px;
