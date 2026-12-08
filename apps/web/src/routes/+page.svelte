@@ -1218,12 +1218,29 @@
 
 	.layout {
 		display: grid;
-		grid-template-columns: minmax(420px, 1fr) 380px;
-		gap: 16px;
-		padding: 18px 24px 24px;
-		max-width: 1500px;
-		margin: 0 auto;
-		align-items: start;
+		/* The shape of an instrument: the controls in one column you touch,
+		   the display taking everything else, because the display is what you
+		   look at. Grid areas rather than document order, so the controls come
+		   first on the screen and last in the markup. */
+		grid-template-columns: 264px minmax(0, 1fr);
+		grid-template-areas: 'controls stage';
+		gap: 10px;
+		padding: 10px;
+		min-height: 0;
+		max-width: none;
+		align-items: stretch;
+	}
+
+	.console {
+		grid-area: controls;
+		overflow-y: auto;
+		min-height: 0;
+	}
+
+	.stage {
+		grid-area: stage;
+		min-height: 0;
+		min-width: 0;
 	}
 
 	.stage,
