@@ -73,7 +73,7 @@
 		onPosition(nextLat, nextLon);
 	}
 
-	function stepBand(direction: number) {
+	function unusedStepBand(direction: number) {
 		const index = bands.findIndex((b) => b.id === band.id);
 		const next = bands[(index + direction + bands.length) % bands.length];
 		if (next) onBand(next);
@@ -86,7 +86,7 @@
 	const bandwidths: number[] = $derived(mode === MODE.CW ? [500, 800, 1200] : [1800, 2400, 3000]);
 
 	/** Step through the filter list, which is what the mockup's two boxes do. */
-	function stepBandwidth(direction: number) {
+	function unusedStepBandwidth(direction: number) {
 		const index = bandwidths.indexOf(bandwidth);
 		const next = bandwidths[(index + direction + bandwidths.length) % bandwidths.length];
 		if (next !== undefined) onBandwidth(next);
@@ -152,10 +152,18 @@
 	<div class="row">
 		<span class="lbl">波段</span>
 		<div class="ctl">
-			<span class="readout">{band.label}</span>
+			<select
+				value={band.id}
+				onchange={(e) => {
+					const next = bands.find((b) => b.id === e.currentTarget.value);
+					if (next) onBand(next);
+				}}
+			>
+				{#each bands as b (b.id)}
+					<option value={b.id}>{b.label}</option>
+				{/each}
+			</select>
 		</div>
-		<button class="spin" onclick={() => stepBand(-1)} aria-label="上一个波段">−</button>
-		<button class="spin" onclick={() => stepBand(1)} aria-label="下一个波段">+</button>
 	</div>
 
 	<div class="row">
@@ -177,10 +185,15 @@
 	<div class="row">
 		<span class="lbl">带宽</span>
 		<div class="ctl">
-			<span class="readout">{bandwidth >= 1000 ? `${bandwidth / 1000}k` : bandwidth}</span>
+			<select
+				value={String(bandwidth)}
+				onchange={(e) => onBandwidth(Number(e.currentTarget.value))}
+			>
+				{#each bandwidths as hz (hz)}
+					<option value={String(hz)}>{hz >= 1000 ? `${hz / 1000}k` : hz}</option>
+				{/each}
+			</select>
 		</div>
-		<button class="spin" onclick={() => stepBandwidth(-1)} aria-label="减小带宽">−</button>
-		<button class="spin" onclick={() => stepBandwidth(1)} aria-label="增大带宽">+</button>
 	</div>
 </Section>
 
@@ -204,11 +217,6 @@
 </Section>
 
 <style>
-	.readout {
-		font-family: var(--mono);
-		font-size: var(--text-sm);
-		color: var(--text);
-	}
 
 	.radios {
 		display: flex;

@@ -25,6 +25,7 @@
 	--info: #0084ff;
 	--mono: Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace;
 	--sans: 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+	--serif: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', serif;
 
 	/* Few sizes, few spacings, no radius. SDR++ is squarely rectangular
 	   everywhere, and so is this. */
@@ -132,7 +133,7 @@ select {
 	font-size: var(--text-sm);
 	background: #1a1a1a;
 	color: var(--text);
-	border: 1px solid var(--line-bright);
+	border: 0;
 	border-radius: 0;
 	padding: 2px 5px;
 	min-height: 21px;
@@ -263,7 +264,6 @@ input[type='radio'] {
 	gap: var(--row-pad);
 	height: var(--row-h);
 	padding: 0 var(--row-pad);
-	border-bottom: 1px solid var(--line);
 }
 
 /* The label column is one width everywhere, so the controls form a column. */

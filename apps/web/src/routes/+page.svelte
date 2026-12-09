@@ -759,11 +759,7 @@
 
 <header class="top">
 	<div class="brand">
-		<span class="badge">V</span>
-		<div>
-			<h1>VARadio</h1>
-			<p>虚拟无线电空间 · M2</p>
-		</div>
+		<h1>VARadio<em>v1.0</em></h1>
 	</div>
 
 	<div class="dial">
@@ -1015,33 +1011,38 @@
 		z-index: 10;
 	}
 
+	/* The wordmark is a thin large serif, the way the mockup sets it. */
 	.brand {
 		display: flex;
 		align-items: center;
 		gap: 12px;
 	}
 
-	.badge {
-		width: 32px;
-		height: 32px;
-		display: grid;
-		place-items: center;
-		border-radius: 3px;
-		font-weight: 700;
-		color: #282828;
-		background: linear-gradient(160deg, var(--accent), #0084ff);
+	/* The wordmark is one large thin serif line with the version set beside it in
+	   a monospace, which is how the mockup sets it: a name, not a badge. */
+	.brand h1 {
+		font-family: var(--serif);
+		font-weight: 200;
+		font-size: 30px;
+		letter-spacing: 0.02em;
+		line-height: 1;
 	}
+
+	.brand h1 em {
+		font-family: var(--mono);
+		font-style: normal;
+		font-weight: 400;
+		font-size: var(--text-sm);
+		color: var(--text-faint);
+		margin-left: 6px;
+	}
+
 
 	h1 {
 		font-size: var(--text-lg);
 		letter-spacing: 0.06em;
 	}
 
-	.brand p {
-		margin: 0;
-		font-size: var(--text-sm);
-		color: var(--text-faint);
-	}
 
 	.dial {
 		display: flex;

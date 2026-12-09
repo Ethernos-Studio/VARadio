@@ -69,5 +69,7 @@
 		display: flex;
 		flex-direction: column;
 		width: 100%;
+		gap: 5px;
+		padding: 5px 0 7px;
 	}
 </style>
