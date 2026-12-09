@@ -39,7 +39,7 @@
 	let dividerDrag = false;
 
 	function setSplit(value: number) {
-		split = Math.max(0.15, Math.min(0.75, value));
+		split = Math.max(0.08, Math.min(0.92, value));
 		try {
 			localStorage.setItem('varadio.split', String(split));
 		} catch {
@@ -58,8 +58,13 @@
 		const root = (event.currentTarget as HTMLElement).parentElement;
 		if (!root) return;
 		const rect = root.getBoundingClientRect();
+		// Exclude the ruler and the divider from the mapping, or the handle jumps
+		// on the first move by exactly their height.
+		const real = getComputedStyle(root);
+		const fixed =
+			RULER_PX + parseFloat(real.gap || '0') + (root.querySelector('.divider') as HTMLElement | null)?.offsetHeight!;
 		const y = event.clientY - rect.top - RULER_PX;
-		const body = Math.max(1, rect.height - RULER_PX);
+		const body = Math.max(1, rect.height - fixed);
 		setSplit(y / body);
 	}
 
@@ -517,7 +522,7 @@
 	onwheel={onWheel}
 >
 	<canvas bind:this={rulerCanvas} class="ruler"></canvas>
-	<div class="pane" style:flex-basis={`${split * 100}%`}>
+	<div class="pane" style:flex-grow={split}>
 		<canvas bind:this={spectrumCanvas} class="spectrum"></canvas>
 	</div>
 	<button
@@ -532,7 +537,7 @@
 			if (e.key === 'ArrowDown') setSplit(split + 0.04);
 		}}
 	></button>
-	<div class="pane rest">
+	<div class="pane rest" style:flex-grow={1 - split}>
 		<canvas bind:this={waterfallCanvas} class="waterfall"></canvas>
 	</div>
 	{#if hoverHz !== null}

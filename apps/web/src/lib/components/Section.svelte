@@ -41,11 +41,11 @@
 		align-items: center;
 		gap: 6px;
 		width: 100%;
-		height: 22px;
-		min-height: 22px;
+		height: 18px;
+		min-height: 18px;
 		flex: none;
 		overflow: visible;
-		line-height: 22px;
+		line-height: 18px;
 		padding: 0 6px;
 		font-size: var(--text-sm);
 		font-weight: 600;

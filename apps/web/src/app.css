@@ -108,8 +108,8 @@ button {
 	border: 1px solid var(--line-bright);
 	background: var(--panel-2);
 	color: var(--text);
-	padding: 3px 9px;
-	min-height: 21px;
+	padding: 0 9px;
+	min-height: 18px;
 }
 
 button:hover:not(:disabled) {
@@ -149,7 +149,7 @@ select {
 	border: 0;
 	border-radius: 0;
 	padding: 2px 5px;
-	min-height: 21px;
+	min-height: 18px;
 	width: 100%;
 }
 
@@ -160,18 +160,20 @@ select:focus {
 }
 
 select {
-	padding-right: 18px;
-	/* The mockup's select ends in a filled white triangle rather than the
-	   system's bevel: two gradients make the shape without an extra element. */
+	padding-right: 26px;
 	appearance: none;
 	-webkit-appearance: none;
+	/* The mockup's arrow sits in its own lighter cell at the right end of the
+	   field, not on the field itself: a #333 strip with a white triangle on it. */
 	background-image:
-		linear-gradient(45deg, transparent 50%, #c8c8c8 50%),
-		linear-gradient(135deg, #c8c8c8 50%, transparent 50%);
+		url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M0 0h12L6 8z' fill='%23ffffff'/></svg>"),
+		linear-gradient(#333333, #333333);
 	background-position:
-		calc(100% - 10px) calc(50% - 2px),
-		calc(100% - 6px) calc(50% - 2px);
-	background-size: 4px 4px;
+		right 6px center,
+		right 0 center;
+	background-size:
+		11px 7px,
+		23px 100%;
 	background-repeat: no-repeat;
 }
 
@@ -257,7 +259,7 @@ input[type='radio'] {
  * ------------------------------------------------------------------------- */
 
 :root {
-	--row-h: 22px;
+	--row-h: 18px;
 	--row-pad: 6px;
 	--sect-h: 18px;
 }

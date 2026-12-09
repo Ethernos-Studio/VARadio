@@ -220,7 +220,9 @@
 
 	.radios {
 		display: flex;
-		gap: 12px;
+		gap: 7px;
+		min-width: 0;
+		overflow: hidden;
 	}
 
 	.radio {
@@ -247,8 +249,8 @@
 
 	.radio i {
 		display: block;
-		width: 11px;
-		height: 11px;
+		width: 19px;
+		height: 19px;
 		border: 1px solid var(--line-bright);
 		border-radius: 50%;
 		background: #1a1a1a;
@@ -257,7 +259,7 @@
 	.radio.on i {
 		border-color: var(--accent);
 		background: var(--accent);
-		box-shadow: inset 0 0 0 2px #1a1a1a;
+		box-shadow: inset 0 0 0 3px #1a1a1a;
 	}
 
 	.radio:disabled {
@@ -266,7 +268,7 @@
 
 	.spin {
 		flex: none;
-		width: 22px;
+		width: 18px;
 		height: 18px;
 		padding: 0;
 		min-height: 0;

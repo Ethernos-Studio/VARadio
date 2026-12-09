@@ -761,7 +761,7 @@
 
 <header class="top">
 	<div class="brand">
-		<h1>VARadio<em>v1.0</em></h1>
+		<h1>VARadio<em>V1.0</em></h1>
 	</div>
 
 	<div class="dial">
@@ -999,7 +999,9 @@
 		min-height: 0;
 	}
 
+	/* The mockup has a one-pixel rule across the window under the bar. */
 	.top {
+		border-bottom: 1px solid #808080;
 		display: flex;
 		align-items: center;
 		gap: 22px;
@@ -1395,7 +1397,9 @@
 			padding: 14px;
 		}
 
-		.top {
+		/* The mockup has a one-pixel rule across the window under the bar. */
+	.top {
+		border-bottom: 1px solid #808080;
 			padding: 12px 14px;
 		}
 
@@ -1405,7 +1409,9 @@
 	}
 
 	@media (max-width: 720px) {
-		.top {
+		/* The mockup has a one-pixel rule across the window under the bar. */
+	.top {
+		border-bottom: 1px solid #808080;
 			gap: 10px;
 			padding: 10px 12px;
 		}
