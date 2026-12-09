@@ -1288,9 +1288,6 @@
 	}
 	.src {
 		order: -1;
-		/* A column whose content is taller than it shrinks its children; the
-		   first group lost its header bar to that. Groups keep their height. */
-		flex: none;
 	}
 
 	.wide {
@@ -1417,7 +1414,9 @@
 			font-size: var(--text-xl);
 		}
 
-}
+		.smeter {
+			margin-left: 0;
+		}
 
 
 		.layout {
