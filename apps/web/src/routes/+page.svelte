@@ -798,12 +798,6 @@
 		<span class="seg" class:outside={currentSegment === '—'}>{currentSegment}</span>
 	</div>
 
-	<div class="smeter" title={rig ? `${rig.sMeterDbm} dBm` : ''}>
-		<span class="label">S</span>
-		<span class="value">{sMeter}</span>
-		<span class="bars"><span class="fill" style="width: {sBars * 100}%"></span></span>
-	</div>
-
 	<LevelSlider
 		icon="M4 9v6h4l5 4V5L8 9H4zm12.5 3a3.5 3.5 0 0 0-2-3.16v6.32A3.5 3.5 0 0 0 16.5 12zm-2-7.16v2.08a5.5 5.5 0 0 1 0 10.16v2.08a7.5 7.5 0 0 0 0-14.32z"
 		label="音量"
@@ -915,6 +909,14 @@
 			<MetersPanel {meter} {micPeak} {micReady} {micWarn} {micHeard} />
 
 			<Section label="接收">
+				<div class="row">
+					<span class="lbl">信号</span>
+					<div class="ctl">
+						<span class="sbars"><span style="width: {sBars * 100}%"></span></span>
+					</div>
+					<span class="val">{sMeter}</span>
+				</div>
+
 				<div class="row">
 					<span class="lbl">音量</span>
 					<div class="ctl">
@@ -1117,37 +1119,12 @@
 		padding: 1px 7px;
 	}
 
-	.smeter {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		margin-left: auto;
-	}
 
 
 
 
-	.smeter .label {
-		font-family: var(--mono);
-		font-size: var(--text-sm);
-		color: var(--text-faint);
-	}
 
-	.smeter .value {
-		font-family: var(--mono);
-		font-size: var(--text-lg);
-		color: var(--text);
-		min-width: 62px;
-	}
 
-	.bars {
-		width: 90px;
-		height: 8px;
-		border-radius: 2px;
-		background: #282828;
-		border: 1px solid var(--line);
-		overflow: hidden;
-	}
 
 	.bars .fill {
 		display: block;
@@ -1306,6 +1283,21 @@
 
 
 
+
+	/* The signal bars, now a row in the receive group rather than a badge in the
+	   top bar. */
+	.sbars {
+		display: block;
+		height: 7px;
+		width: 100%;
+		background: #1a1a1a;
+	}
+
+	.sbars span {
+		display: block;
+		height: 100%;
+		background: var(--ok);
+	}
 	.src {
 		order: -1;
 	}
