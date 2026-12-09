@@ -24,11 +24,50 @@
 	} = $props();
 
 	const ROW_HEIGHT = 2;
+	/** Height of the frequency ruler, which is not part of the split. */
+	const RULER_PX = 22;
 	/** dBm range the colour map covers. */
 	const FLOOR_DBM = -130;
 	const CEILING_DBM = -40;
 
 	let spectrumCanvas = $state<HTMLCanvasElement | null>(null);
+	/**
+	 * Spectrum share of the display. The waterfall gets the rest, which is what
+	 * the mockup draws: the history is the larger half, and the divider moves.
+	 */
+	let split = $state(0.38);
+	let dividerDrag = false;
+
+	function setSplit(value: number) {
+		split = Math.max(0.15, Math.min(0.75, value));
+		try {
+			localStorage.setItem('varadio.split', String(split));
+		} catch {
+			// A display preference is not worth failing over.
+		}
+	}
+
+	function dividerDown(event: PointerEvent) {
+		(document.activeElement as HTMLElement | null)?.blur?.();
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		dividerDrag = true;
+	}
+
+	function dividerMove(event: PointerEvent) {
+		if (!dividerDrag) return;
+		const root = (event.currentTarget as HTMLElement).parentElement;
+		if (!root) return;
+		const rect = root.getBoundingClientRect();
+		const y = event.clientY - rect.top - RULER_PX;
+		const body = Math.max(1, rect.height - RULER_PX);
+		setSplit(y / body);
+	}
+
+	function dividerUp(event: PointerEvent) {
+		dividerDrag = false;
+		const element = event.currentTarget as HTMLElement;
+		if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+	}
 	let waterfallCanvas = $state<HTMLCanvasElement | null>(null);
 	let rulerCanvas = $state<HTMLCanvasElement | null>(null);
 	let hoverHz = $state<number | null>(null);
@@ -469,8 +508,24 @@
 	onwheel={onWheel}
 >
 	<canvas bind:this={rulerCanvas} class="ruler"></canvas>
-	<canvas bind:this={spectrumCanvas} class="spectrum"></canvas>
-	<canvas bind:this={waterfallCanvas} class="waterfall"></canvas>
+	<div class="pane" style:flex-basis={`${split * 100}%`}>
+		<canvas bind:this={spectrumCanvas} class="spectrum"></canvas>
+	</div>
+	<button
+		class="divider"
+		aria-label="频谱与瀑布的分界"
+		onpointerdown={dividerDown}
+		onpointermove={dividerMove}
+		onpointerup={dividerUp}
+		onpointercancel={dividerUp}
+		onkeydown={(e) => {
+			if (e.key === 'ArrowUp') setSplit(split - 0.04);
+			if (e.key === 'ArrowDown') setSplit(split + 0.04);
+		}}
+	></button>
+	<div class="pane rest">
+		<canvas bind:this={waterfallCanvas} class="waterfall"></canvas>
+	</div>
 	{#if hoverHz !== null}
 		<span class="readout" style="left: {hoverPct()}%">
 			{(hoverHz / 1e6).toFixed(4)}
@@ -522,22 +577,41 @@
 	}
 
 	.spectrum {
-		flex: 0 0 38%;
-		height: auto;
-		min-height: 90px;
+		width: 100%;
+		height: 100%;
+		display: block;
+	}
+
+	/* The two panes are a column: the spectrum takes its share, the divider is a
+	   fixed strip, and the waterfall gets what is left. */
+	.pane {
+		display: flex;
+		min-height: 0;
+		flex-grow: 0;
+		flex-shrink: 0;
 	}
 
 	.waterfall {
-		flex: 1 1 62%;
-		height: auto;
-		min-height: 120px;
-		border-top: 1px solid var(--line);
+		width: 100%;
+		height: 100%;
+		display: block;
 	}
 
-	@media (max-width: 720px) {
-		.spectrum {
-			flex-basis: 45%;
-		}
+	.pane.rest {
+		flex: 1 1 auto;
+		min-height: 0;
+	}
+
+	.divider {
+		flex: none;
+		height: 5px;
+		background: var(--line-bright);
+		cursor: row-resize;
+		touch-action: none;
+	}
+
+	.divider:hover {
+		background: var(--accent);
 	}
 
 	.idle {
