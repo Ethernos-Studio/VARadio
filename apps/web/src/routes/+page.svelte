@@ -951,6 +951,7 @@
 			</Section>
 		</div>
 
+		<div class="src">
 		<Section label="源">
 			<div class="row">
 				<span class="lbl">地址</span>
@@ -958,15 +959,8 @@
 					<input bind:value={url} spellcheck="false" autocomplete="off" />
 				</div>
 			</div>
-			<div class="row">
-				<span class="lbl"></span>
-				<div class="ctl actions">
-					<button class="primary" onclick={connect} disabled={connState === 'connecting'}>
-						连接
-					</button>
-					<button onclick={disconnect} disabled={connState === 'idle'}>断开</button>
-				</div>
-			</div>
+			<button class="wide" onclick={connect} disabled={connState === 'connecting'}>连接</button>
+			<button class="wide" onclick={disconnect} disabled={connState === 'idle'}>断开</button>
 			<details class="hint">
 				<summary>状态</summary>
 				<p>
@@ -984,6 +978,7 @@
 				<p class="error"><b>{lastError.code}</b> {lastError.message}</p>
 			{/if}
 		</Section>
+		</div>
 	</section>
 </main>
 
@@ -1311,14 +1306,27 @@
 
 
 
-	.actions {
-		display: flex;
-		gap: 8px;
+	.src {
+		order: -1;
 	}
 
-	.actions button {
-		flex: 1;
+	.wide {
+		width: 100%;
+		height: 22px;
+		padding: 0;
+		min-height: 0;
+		border: 0;
+		border-radius: 0;
+		background: var(--panel-2);
+		color: var(--text);
+		font-size: var(--text-sm);
 	}
+
+	.wide:hover:not(:disabled) {
+		background: #3d3d3d;
+	}
+
+
 
 	.hint {
 		margin: 0;
