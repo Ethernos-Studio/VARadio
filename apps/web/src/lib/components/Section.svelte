@@ -33,6 +33,7 @@
 	.group {
 		display: block;
 		width: 100%;
+		flex: none;
 	}
 
 	.bar {
@@ -41,6 +42,10 @@
 		gap: 6px;
 		width: 100%;
 		height: 22px;
+		min-height: 22px;
+		flex: none;
+		overflow: visible;
+		line-height: 22px;
 		padding: 0 6px;
 		font-size: var(--text-sm);
 		font-weight: 600;

@@ -1126,12 +1126,6 @@
 
 
 
-	.bars .fill {
-		display: block;
-		height: 100%;
-		background: linear-gradient(90deg, #4dbb4d, #0084ff 70%, #cc4a4a);
-		transition: width 90ms linear;
-	}
 
 
 
@@ -1222,12 +1216,6 @@
 
 
 
-	.value {
-		font-size: var(--text-md);
-		color: var(--text);
-		min-width: 56px;
-		text-align: right;
-	}
 
 	/* The transmit key is a row like everything else. It is the only control
 	   that changes what the radio does to the world, so it keeps the red, but it
@@ -1300,6 +1288,9 @@
 	}
 	.src {
 		order: -1;
+		/* A column whose content is taller than it shrinks its children; the
+		   first group lost its header bar to that. Groups keep their height. */
+		flex: none;
 	}
 
 	.wide {
@@ -1426,9 +1417,7 @@
 			font-size: var(--text-xl);
 		}
 
-		.smeter {
-			margin-left: 0;
-		}
+}
 
 
 		.layout {
