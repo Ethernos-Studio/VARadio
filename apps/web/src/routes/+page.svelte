@@ -1021,12 +1021,10 @@
 	/* The wordmark is one large thin serif line with the version set beside it in
 	   a monospace, which is how the mockup sets it: a name, not a badge. */
 	.brand h1 {
-		/* Source Han Sans Light, which is 思源黑体细. Segoe UI Light is the
-		   closest thing Windows ships and is named explicitly, because asking
-		   for weight 200 gets a silent fallback to regular and looks bold. */
-		font-family: 'Source Han Sans SC', 'Noto Sans SC', 'Noto Sans SC Light',
-			'Segoe UI Light', 'Segoe UI', 'Microsoft YaHei UI Light', sans-serif;
-		font-weight: 300;
+		/* The face the mockup is set in, served from this app: Windows has no
+		   Noto Sans SC, so a list of family names could only ever fall back. */
+		font-family: 'VARadio Thin', 'Noto Sans SC', 'Segoe UI Light', sans-serif;
+		font-weight: 100;
 		font-size: 34px;
 		letter-spacing: 0.01em;
 		line-height: 1;
