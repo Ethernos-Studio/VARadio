@@ -7,6 +7,7 @@
 	import MetersPanel from '../lib/components/MetersPanel.svelte';
 	import ScopeBar from '../lib/components/ScopeBar.svelte';
 	import RigPanel from '../lib/components/RigPanel.svelte';
+	import LevelSlider from '../lib/components/LevelSlider.svelte';
 	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
@@ -800,11 +801,16 @@
 		<span class="bars"><span class="fill" style="width: {sBars * 100}%"></span></span>
 	</div>
 
-	<div class="readouts">
-		<span><i>UTC</i>{utcClock}</span>
-		<span><i>RTT</i>{rttMs > 0 ? `${rttMs} ms` : '—'}</span>
-		<span><i>SR</i>{playbackReady && radioAudio ? `${(radioAudio.sampleRate / 1000).toFixed(1)} kHz` : '—'}</span>
-	</div>
+	<LevelSlider
+		icon="M4 9v6h4l5 4V5L8 9H4zm12.5 3a3.5 3.5 0 0 0-2-3.16v6.32A3.5 3.5 0 0 0 16.5 12zm-2-7.16v2.08a5.5 5.5 0 0 1 0 10.16v2.08a7.5 7.5 0 0 0 0-14.32z"
+		label="音量"
+		value={volume}
+		level={volume}
+		onInput={(next) => {
+			volume = next;
+			radioAudio?.setVolume(volume);
+		}}
+	/>
 
 	<div
 		class="status"
@@ -1106,27 +1112,8 @@
 		margin-left: auto;
 	}
 
-	.readouts {
-		display: flex;
-		gap: 14px;
-		font-family: var(--mono);
-		font-size: var(--text-sm);
-		color: var(--text-dim);
-		font-variant-numeric: tabular-nums;
-	}
 
-	.readouts span {
-		display: flex;
-		align-items: baseline;
-		gap: 4px;
-	}
 
-	.readouts i {
-		font-style: normal;
-		font-size: var(--text-xs);
-		letter-spacing: 0.08em;
-		color: var(--text-faint);
-	}
 
 	.smeter .label {
 		font-family: var(--mono);
