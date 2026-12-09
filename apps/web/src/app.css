@@ -212,7 +212,7 @@ input[type='radio'] {
 
 ::-webkit-scrollbar-thumb {
 	background: #4a4a4a;
-	border: 1px solid #2b2b2b;
+	border: 1px solid #282828;
 }
 
 ::-webkit-scrollbar-thumb:hover {

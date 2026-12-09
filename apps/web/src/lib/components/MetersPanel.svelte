@@ -91,7 +91,7 @@
 		display: block;
 		width: 5px;
 		height: 100%;
-		background: #1d2126;
+		background: #1a1a1a;
 	}
 
 	.mic-bar i.on {
@@ -103,7 +103,7 @@
 	}
 
 	.mic-bar.silent i:first-child {
-		background: #3a2018;
+		background: #4a1e1e;
 	}
 
 	.notice {
@@ -113,6 +113,6 @@
 		background: rgba(255, 176, 32, 0.05);
 		font-size: var(--text-sm);
 		line-height: 1.6;
-		color: #c79a4a;
+		color: #c0c0c0;
 	}
 </style>

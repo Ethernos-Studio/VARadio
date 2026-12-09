@@ -1027,8 +1027,8 @@
 		place-items: center;
 		border-radius: 3px;
 		font-weight: 700;
-		color: #1a1206;
-		background: linear-gradient(160deg, var(--accent), #c47c07);
+		color: #282828;
+		background: linear-gradient(160deg, var(--accent), #0084ff);
 	}
 
 	h1 {
@@ -1145,7 +1145,7 @@
 		width: 90px;
 		height: 8px;
 		border-radius: 2px;
-		background: #14181f;
+		background: #282828;
 		border: 1px solid var(--line);
 		overflow: hidden;
 	}
@@ -1153,7 +1153,7 @@
 	.bars .fill {
 		display: block;
 		height: 100%;
-		background: linear-gradient(90deg, #35d07f, #ffb020 70%, #ff5a5a);
+		background: linear-gradient(90deg, #4dbb4d, #0084ff 70%, #cc4a4a);
 		transition: width 90ms linear;
 	}
 
@@ -1294,8 +1294,8 @@
 	}
 
 	.ptt.live {
-		background: linear-gradient(180deg, #ff5a5a, #b32222);
-		color: #1a0505;
+		background: linear-gradient(180deg, #cc4a4a, #cc4a4a);
+		color: #4a1e1e;
 		box-shadow: 0 0 26px rgba(255, 90, 90, 0.35);
 	}
 
@@ -1345,7 +1345,7 @@
 	.error {
 		margin: 0;
 		font-size: var(--text-sm);
-		color: #ff8b8b;
+		color: #ffffff;
 		font-family: var(--mono);
 	}
 

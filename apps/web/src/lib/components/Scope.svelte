@@ -135,7 +135,7 @@
 		ctx.clearRect(0, 0, width, height);
 
 		if (!spectrum) {
-			ctx.fillStyle = '#0b0e13';
+			ctx.fillStyle = '#1a1a1a';
 			ctx.fillRect(0, 0, width, height);
 			return;
 		}
@@ -644,7 +644,7 @@
 		font-family: var(--mono);
 		font-size: 10px;
 		line-height: 1.4;
-		color: #b9c4d2;
+		color: #ffffff;
 		background: rgba(6, 8, 11, 0.82);
 		border: 1px solid var(--line);
 		pointer-events: none;
