@@ -108,6 +108,8 @@
 	let qthLon = $state(121.4737);
 	let qthPreset = $state(0);
 	let volume = $state(0.85);
+	/** Microphone gain, 0-4. The block's handle spans that range. */
+	let micGain = $state(1);
 	let client: VarpClient | null = null;
 	let radioAudio = $state<RadioAudio | null>(null);
 
@@ -812,16 +814,16 @@
 		}}
 	/>
 
-	<div
-		class="status"
-		class:ok={connState === 'ready'}
-		class:bad={connState === 'failed'}
-		class:tx={transmitting}
-	>
-		<span class="dot"></span>
-		<strong>{transmitting ? '发射中' : stateLabel[connState]}</strong>
-		<span class="detail">{transmitting ? authResult?.callsign ?? '' : statusDetail}</span>
-	</div>
+	<LevelSlider
+		icon="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"
+		label="麦克风"
+		value={micGain / 4}
+		level={micPeak}
+		onInput={(next) => {
+			micGain = next * 4;
+			radioAudio?.setMicGain(micGain);
+		}}
+	/>
 </header>
 
 <main class="layout">
@@ -1144,58 +1146,13 @@
 		transition: width 90ms linear;
 	}
 
-	.status {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-size: var(--text-md);
-		color: var(--text-dim);
-		padding: 5px 13px 5px 10px;
-		border: 1px solid var(--line);
-		border-radius: 999px;
-		max-width: 340px;
-	}
 
-	.status strong {
-		color: var(--text);
-		white-space: nowrap;
-	}
 
-	.status .detail {
-		font-family: var(--mono);
-		font-size: var(--text-sm);
-		color: var(--text-faint);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
 
-	.dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--text-faint);
-	}
 
-	.status.ok .dot {
-		background: var(--ok);
-		box-shadow: 0 0 10px var(--ok);
-	}
 
-	.status.bad .dot {
-		background: var(--bad);
-	}
 
-	.status.tx {
-		border-color: var(--bad);
-		background: rgba(255, 90, 90, 0.08);
-	}
 
-	.status.tx .dot {
-		background: var(--bad);
-		box-shadow: 0 0 12px var(--bad);
-		animation: blink 0.9s ease-in-out infinite;
-	}
 
 	@keyframes blink {
 		50% {
@@ -1466,10 +1423,6 @@
 			margin-left: 0;
 		}
 
-		.status {
-			width: 100%;
-			max-width: none;
-		}
 
 		.layout {
 			padding: 10px;
