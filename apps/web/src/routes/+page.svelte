@@ -1210,13 +1210,6 @@
 	}
 
 
-	.caption {
-		font-size: var(--text-xs);
-		letter-spacing: 0.11em;
-		text-transform: uppercase;
-		color: var(--text-faint);
-		flex: none;
-	}
 
 
 
@@ -1234,10 +1227,6 @@
 		border-radius: 3px;
 	}
 
-	.panel.small {
-		gap: 8px;
-		padding: 12px 14px;
-	}
 
 	.row {
 		display: flex;
@@ -1256,14 +1245,6 @@
 
 
 
-	.slider {
-		flex: 1;
-		accent-color: var(--accent);
-		background: transparent;
-		border: none;
-		padding: 0;
-		width: auto;
-	}
 
 	.value {
 		font-size: var(--text-md);
@@ -1328,7 +1309,6 @@
 	}
 
 	.hint {
-	\toverflow-wrap: anywhere;
 		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--text-faint);
