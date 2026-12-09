@@ -1,0 +1,59 @@
+<script lang="ts">
+	/**
+	 * A collapsible group, as the mockup draws it: a full-width bar with a
+	 * triangle and a label, and the rows underneath.
+	 *
+	 * This is the only way a group may be built. Panels do not draw their own
+	 * headers, because a panel that draws its own header is a panel that will
+	 * eventually draw it slightly differently.
+	 */
+	let {
+		label,
+		open = $bindable(true),
+		children
+	}: { label: string; open?: boolean; children?: import('svelte').Snippet } = $props();
+</script>
+
+<button class="bar" onclick={() => (open = !open)} aria-expanded={open}>
+	<span class="tri">{open ? '▾' : '▸'}</span>
+	{label}
+</button>
+
+{#if open}
+	<div class="body">
+		{@render children?.()}
+	</div>
+{/if}
+
+<style>
+	.bar {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+		height: 22px;
+		padding: 0 6px;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text);
+		text-align: left;
+		background: var(--header);
+		border: 0;
+		border-bottom: 1px solid var(--line-bright);
+	}
+
+	.bar:hover {
+		background: #3a3a3a;
+		border-color: var(--line-bright);
+	}
+
+	.tri {
+		font-size: 9px;
+		color: var(--text-dim);
+	}
+
+	.body {
+		display: flex;
+		flex-direction: column;
+	}
+</style>
