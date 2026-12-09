@@ -2,11 +2,11 @@
 	import type { TxMeter } from '../varp/index';
 
 	/**
-	 * The transmitter's own instruments, and the microphone level.
+	 * The transmitter's instruments — as rows, like every other control.
 	 *
-	 * Read-only: nothing here is a control, which is what makes it the safe
-	 * piece to lift out of the page first. The microphone warning belongs here
-	 * too — it is about the same instrument the meter is showing.
+	 * They were a four-column block of bare text, which is the one thing on the
+	 * page that did not line up with anything. A meter is a labelled reading, and
+	 * a labelled reading in this interface is a row.
 	 */
 	let {
 		meter,
@@ -23,27 +23,31 @@
 	} = $props();
 </script>
 
-<div class="meters">
-	<div class="meter">
-		<span class="caption">Po</span>
-		<span class="mono">{meter ? (meter.pepWX10 / 10).toFixed(0) : '0'} W</span>
-	</div>
-	<div class="meter">
-		<span class="caption">SWR</span>
-		<span class="mono">{meter ? (meter.swrX100 / 100).toFixed(2) : '—'}</span>
-	</div>
-	<div class="meter">
-		<span class="caption">ALC</span>
-		<span class="mono">{meter ? `${meter.alcPct}%` : '—'}</span>
-	</div>
-	<div class="meter">
-		<span class="caption">MIC</span>
-		<span class="mic-bar" class:silent={micReady && micPeak < 0.002}>
+<div class="row">
+	<span class="lbl">功率</span>
+	<span class="val">{meter ? (meter.pepWX10 / 10).toFixed(0) : '0'} W</span>
+</div>
+
+<div class="row">
+	<span class="lbl">驻波</span>
+	<span class="val">{meter ? (meter.swrX100 / 100).toFixed(2) : '—'}</span>
+</div>
+
+<div class="row">
+	<span class="lbl">ALC</span>
+	<span class="val">{meter ? `${meter.alcPct}%` : '—'}</span>
+</div>
+
+<div class="row">
+	<span class="lbl">MIC</span>
+	<div class="ctl">
+		<span class="bar" class:silent={micReady && micPeak < 0.002}>
 			{#each [0.02, 0.08, 0.2, 0.4, 0.7] as threshold}
 				<i class:on={micPeak >= threshold}></i>
 			{/each}
 		</span>
 	</div>
+	<span class="val">{micPeak > 0.001 ? `${Math.round(Math.min(1, micPeak) * 100)}%` : '—'}</span>
 </div>
 
 {#if micWarn && !micHeard}
@@ -53,66 +57,40 @@
 {/if}
 
 <style>
-	.meters {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 8px;
-		padding-top: 4px;
-		border-top: 1px solid var(--line);
-	}
-
-	.meter {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
-	}
-
-	.caption {
-		font-size: var(--text-xs);
-		letter-spacing: 0.06em;
-		color: var(--text-faint);
-	}
-
-	.mono {
-		font-family: var(--mono);
-		font-size: var(--text-md);
-		color: var(--text);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.mic-bar {
+	.bar {
 		display: inline-flex;
 		gap: 2px;
 		align-items: flex-end;
-		height: 12px;
+		height: 11px;
+		width: 100%;
 	}
 
-	.mic-bar i {
+	.bar i {
 		display: block;
-		width: 5px;
+		flex: 1;
 		height: 100%;
 		background: #1a1a1a;
 	}
 
-	.mic-bar i.on {
-		background: var(--accent);
+	.bar i.on {
+		background: var(--ok);
 	}
 
-	.mic-bar i:nth-child(5).on {
+	.bar i:nth-child(5).on {
 		background: var(--bad);
 	}
 
-	.mic-bar.silent i:first-child {
+	.bar.silent i:first-child {
 		background: #4a1e1e;
 	}
 
 	.notice {
-		margin: 6px 0 0;
-		padding: 7px 9px;
-		border-left: 2px solid var(--accent-dim);
-		background: rgba(255, 176, 32, 0.05);
-		font-size: var(--text-sm);
-		line-height: 1.6;
-		color: #c0c0c0;
+		margin: 0;
+		padding: 4px 8px;
+		background: #282828;
+		border-bottom: 1px solid var(--line);
+		font-size: var(--text-xs);
+		line-height: 1.5;
+		color: var(--text-dim);
 	}
 </style>

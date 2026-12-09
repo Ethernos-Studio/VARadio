@@ -967,12 +967,16 @@
 					<button onclick={disconnect} disabled={connState === 'idle'}>断开</button>
 				</div>
 			</div>
-			<p class="hint">
-				服务端 <code>{welcome?.serverId ?? '—'}</code> · 音频
-				{playbackReady && radioAudio ? `${(radioAudio.sampleRate / 1000).toFixed(1)} kHz` : '未开启'} ·
-				麦克风 {micReady ? '已就绪' : '未开启'}{#if (radioAudio?.underruns ?? 0) > 0}
-					· 播放欠载 {radioAudio?.underruns} 次{/if}
-			</p>
+			<details class="hint">
+				<summary>状态</summary>
+				<p>
+					服务端 <code>{welcome?.serverId ?? '—'}</code> · 音频
+					{playbackReady && radioAudio
+						? `${(radioAudio.sampleRate / 1000).toFixed(1)} kHz`
+						: '未开启'} · 麦克风 {micReady ? '已就绪' : '未开启'}{#if (radioAudio?.underruns ?? 0) > 0}
+						· 播放欠载 {radioAudio?.underruns} 次{/if}
+				</p>
+			</details>
 			{#if micNote}
 				<p class="notice">{micNote}</p>
 			{/if}
