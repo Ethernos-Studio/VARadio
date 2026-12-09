@@ -275,8 +275,8 @@
 		display: grid;
 		place-items: center;
 		color: var(--text);
-		background: var(--panel-2);
-		border: 0;
+		background: #111111;
+		border: 1px solid var(--line-bright);
 	}
 
 	.spin:hover:not(:disabled) {

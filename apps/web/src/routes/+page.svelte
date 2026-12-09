@@ -109,6 +109,8 @@
 	let qthLon = $state(121.4737);
 	let qthPreset = $state(0);
 	let volume = $state(0.85);
+	/** What to restore when the speaker is clicked off silence again. */
+	let lastVolume = $state(0.85);
 	/** Microphone gain, 0-4. The block's handle spans that range. */
 	let micGain = $state(1);
 	let client: VarpClient | null = null;

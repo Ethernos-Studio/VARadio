@@ -160,7 +160,19 @@ select:focus {
 }
 
 select {
-	padding-right: 2px;
+	padding-right: 18px;
+	/* The mockup's select ends in a filled white triangle rather than the
+	   system's bevel: two gradients make the shape without an extra element. */
+	appearance: none;
+	-webkit-appearance: none;
+	background-image:
+		linear-gradient(45deg, transparent 50%, #c8c8c8 50%),
+		linear-gradient(135deg, #c8c8c8 50%, transparent 50%);
+	background-position:
+		calc(100% - 10px) calc(50% - 2px),
+		calc(100% - 6px) calc(50% - 2px);
+	background-size: 4px 4px;
+	background-repeat: no-repeat;
 }
 
 /* SDR++'s sliders are a thin groove with a small square handle. */

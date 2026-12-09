@@ -13,7 +13,9 @@
 		label,
 		value,
 		level = 0,
-		onInput
+		muted = false,
+		onInput,
+		onMute
 	}: {
 		/** Path data for a 24x24 icon, drawn white on the grey block. */
 		icon: string;
@@ -22,7 +24,10 @@
 		value: number;
 		/** 0 to 1 — what the meter shows. */
 		level?: number;
+		muted?: boolean;
 		onInput: (value: number) => void;
+		/** Clicking the block mutes, which is what it looks like it does. */
+		onMute?: () => void;
 	} = $props();
 
 	let dragging = $state(false);
@@ -53,11 +58,17 @@
 </script>
 
 <div class="block" title={label}>
-	<span class="icon">
+	<button
+		class="icon"
+		class:muted
+		onclick={onMute}
+		aria-pressed={muted}
+		title={muted ? `${label}：已静音` : `${label}：点击静音`}
+	>
 		<svg viewBox="0 0 24 24" aria-hidden="true">
 			<path d={icon} />
 		</svg>
-	</span>
+	</button>
 	<div class="bars">
 		<div
 			class="track"
@@ -93,12 +104,23 @@
 	}
 
 	.icon {
+		padding: 0;
+		border: 0;
+		cursor: pointer;
 		display: grid;
 		place-items: center;
 		width: 34px;
 		height: 34px;
 		background: #333333;
 		flex: none;
+	}
+
+	.icon.muted {
+		background: #1a1a1a;
+	}
+
+	.icon.muted svg {
+		opacity: 0.35;
 	}
 
 	.icon svg {
