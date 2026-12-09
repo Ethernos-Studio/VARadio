@@ -14,18 +14,27 @@
 	}: { label: string; open?: boolean; children?: import('svelte').Snippet } = $props();
 </script>
 
-<button class="bar" onclick={() => (open = !open)} aria-expanded={open}>
-	<span class="tri">{open ? '▾' : '▸'}</span>
-	{label}
-</button>
+<div class="group">
+	<button class="bar" onclick={() => (open = !open)} aria-expanded={open}>
+		<span class="tri">{open ? '▾' : '▸'}</span>
+		{label}
+	</button>
 
-{#if open}
-	<div class="body">
-		{@render children?.()}
-	</div>
-{/if}
+	{#if open}
+		<div class="body">
+			{@render children?.()}
+		</div>
+	{/if}
+</div>
 
 <style>
+	/* A block, not a flex item: the bar must span the column whatever the
+	   container's alignment happens to be. */
+	.group {
+		display: block;
+		width: 100%;
+	}
+
 	.bar {
 		display: flex;
 		align-items: center;
@@ -44,7 +53,6 @@
 
 	.bar:hover {
 		background: #3a3a3a;
-		border-color: var(--line-bright);
 	}
 
 	.tri {
@@ -55,5 +63,6 @@
 	.body {
 		display: flex;
 		flex-direction: column;
+		width: 100%;
 	}
 </style>

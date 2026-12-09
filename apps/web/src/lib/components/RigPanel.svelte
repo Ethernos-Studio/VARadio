@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { MODE } from '../varp/index';
+	import Section from './Section.svelte';
 
 	interface Band {
 		id: string;
@@ -17,12 +18,11 @@
 	}
 
 	/**
-	 * The rig, as rows.
+	 * The rig, grouped the way the mockup groups it.
 	 *
-	 * Every control is a row of the same height with a label of the same width,
-	 * so the column of controls lines up and can be read down rather than
-	 * scanned. Nothing here decides its own spacing; the row system in app.css
-	 * does.
+	 * Three sections, each a header bar with rows under it, and every row built
+	 * from the same row system so the control column lines up across sections
+	 * rather than within each one.
 	 */
 	let {
 		bands,
@@ -73,7 +73,6 @@
 		onPosition(nextLat, nextLon);
 	}
 
-	/** The band cycle, so the band is a row of the same shape as everything else. */
 	function stepBand(direction: number) {
 		const index = bands.findIndex((b) => b.id === band.id);
 		const next = bands[(index + direction + bands.length) % bands.length];
@@ -85,106 +84,135 @@
 	}
 
 	const bandwidths: number[] = $derived(mode === MODE.CW ? [500, 800, 1200] : [1800, 2400, 3000]);
+	const modes: [string, number][] = [
+		['LSB', MODE.LSB],
+		['USB', MODE.USB],
+		['CW', MODE.CW],
+		['FM', -1]
+	];
 </script>
 
-<div class="row">
-	<span class="lbl">波段</span>
-	<span class="ctl mono band">{band.label}</span>
-	<button class="spin" onclick={() => stepBand(-1)} aria-label="上一个波段">−</button>
-	<button class="spin" onclick={() => stepBand(1)} aria-label="下一个波段">+</button>
-</div>
-
-<div class="row">
-	<span class="lbl">模式</span>
-	<div class="ctl radios">
-		{#each ([['LSB', MODE.LSB], ['USB', MODE.USB], ['CW', MODE.CW], ['FM', -1]] as [string, number][]) as [name, value] (name)}
-			<button
-				class="radio"
-				class:on={mode === value}
-				disabled={value < 0}
-				onclick={() => onMode(value)}
-			>
-				<i></i>{name}
-			</button>
-		{/each}
+<Section label="环境">
+	<div class="row">
+		<span class="lbl">预设</span>
+		<div class="ctl">
+			<select value={preset} onchange={(e) => onPreset(Number(e.currentTarget.value))}>
+				<option value={-1}>自定义</option>
+				{#each places as here, index (here.name)}
+					<option value={index}>{here.name}</option>
+				{/each}
+			</select>
+		</div>
+		<span class="val">{callsign || '—'}</span>
 	</div>
-</div>
 
-<div class="row">
-	<span class="lbl">带宽</span>
-	<span class="ctl mono">{bandwidth >= 1000 ? `${bandwidth / 1000}k` : bandwidth}</span>
-	<button class="spin" onclick={() => onBandwidth(bandwidths[(bandwidths.indexOf(bandwidth) + 1) % bandwidths.length] ?? 2400)} aria-label="切换带宽">±</button>
-</div>
+	<div class="row">
+		<span class="lbl">纬度</span>
+		<div class="ctl">
+			<input
+				type="number"
+				step="0.0001"
+				min="-90"
+				max="90"
+				value={latText}
+				oninput={(e) => (draftLat = e.currentTarget.value)}
+				onchange={commitPosition}
+			/>
+		</div>
+		<button class="spin" onclick={() => onPosition(lat - 0.01, lon)} aria-label="减小">−</button>
+		<button class="spin" onclick={() => onPosition(lat + 0.01, lon)} aria-label="增大">+</button>
+	</div>
 
-<div class="row">
-	<span class="lbl">功率</span>
-	<input
-		class="ctl range"
-		type="range"
-		min="5"
-		max="100"
-		step="5"
-		value={power}
-		oninput={(e) => onPower(Number(e.currentTarget.value))}
-	/>
-	<span class="val">{power} W</span>
-	<button class="spin" onclick={() => stepPower(-1)} aria-label="减小功率">−</button>
-	<button class="spin" onclick={() => stepPower(1)} aria-label="增大功率">+</button>
-</div>
+	<div class="row">
+		<span class="lbl">经度</span>
+		<div class="ctl">
+			<input
+				type="number"
+				step="0.0001"
+				min="-180"
+				max="180"
+				value={lonText}
+				oninput={(e) => (draftLon = e.currentTarget.value)}
+				onchange={commitPosition}
+			/>
+		</div>
+		<button class="spin" onclick={() => onPosition(lat, lon - 0.01)} aria-label="减小">−</button>
+		<button class="spin" onclick={() => onPosition(lat, lon + 0.01)} aria-label="增大">+</button>
+	</div>
+</Section>
 
-<div class="row">
-	<span class="lbl">预设</span>
-	<select class="ctl" value={preset} onchange={(e) => onPreset(Number(e.currentTarget.value))}>
-		<option value={-1}>自定义</option>
-		{#each places as here, index (here.name)}
-			<option value={index}>{here.name}</option>
-		{/each}
-	</select>
-	<span class="val">{callsign || '—'}</span>
-</div>
+<Section label="模式">
+	<div class="row">
+		<span class="lbl">波段</span>
+		<div class="ctl">
+			<span class="readout">{band.label}</span>
+		</div>
+		<button class="spin" onclick={() => stepBand(-1)} aria-label="上一个波段">−</button>
+		<button class="spin" onclick={() => stepBand(1)} aria-label="下一个波段">+</button>
+	</div>
 
-<div class="row">
-	<span class="lbl">纬度</span>
-	<input
-		class="ctl mono"
-		type="number"
-		step="0.0001"
-		min="-90"
-		max="90"
-		value={latText}
-		oninput={(e) => (draftLat = e.currentTarget.value)}
-		onchange={commitPosition}
-	/>
-</div>
+	<div class="row">
+		<span class="lbl"></span>
+		<div class="ctl radios">
+			{#each modes as [name, value] (name)}
+				<button
+					class="radio"
+					class:on={mode === value}
+					disabled={value < 0}
+					onclick={() => onMode(value)}
+				>
+					<i></i>{name}
+				</button>
+			{/each}
+		</div>
+	</div>
 
-<div class="row">
-	<span class="lbl">经度</span>
-	<input
-		class="ctl mono"
-		type="number"
-		step="0.0001"
-		min="-180"
-		max="180"
-		value={lonText}
-		oninput={(e) => (draftLon = e.currentTarget.value)}
-		onchange={commitPosition}
-	/>
-</div>
+	<div class="row">
+		<span class="lbl">带宽</span>
+		<div class="ctl">
+			<span class="readout">{bandwidth >= 1000 ? `${bandwidth / 1000}k` : bandwidth}</span>
+		</div>
+		<button
+			class="spin"
+			onclick={() => onBandwidth(
+				bandwidths[(bandwidths.indexOf(bandwidth) + 1) % bandwidths.length] ?? 2400
+			)}
+			aria-label="切换带宽"
+		>
+			±
+		</button>
+	</div>
+</Section>
+
+<Section label="发射">
+	<div class="row">
+		<span class="lbl">功率</span>
+		<div class="ctl">
+			<input
+				type="range"
+				min="5"
+				max="100"
+				step="5"
+				value={power}
+				oninput={(e) => onPower(Number(e.currentTarget.value))}
+			/>
+		</div>
+		<span class="val">{power} W</span>
+		<button class="spin" onclick={() => stepPower(-1)} aria-label="减小">−</button>
+		<button class="spin" onclick={() => stepPower(1)} aria-label="增大">+</button>
+	</div>
+</Section>
 
 <style>
-	/* Nothing in here sets a height, a gap or a padding: the row system owns
-	   those, and a panel that overrides them is how the column stopped lining
-	   up in the first place. Only the shapes of the controls are decided here. */
-
-	.band {
+	.readout {
+		font-family: var(--mono);
 		font-size: var(--text-sm);
 		color: var(--text);
 	}
 
 	.radios {
 		display: flex;
-		gap: 9px;
-		align-items: center;
+		gap: 12px;
 	}
 
 	.radio {
@@ -202,6 +230,7 @@
 	.radio:hover:not(:disabled) {
 		color: var(--text);
 		background: none;
+		border: 0;
 	}
 
 	.radio.on {
@@ -210,8 +239,8 @@
 
 	.radio i {
 		display: block;
-		width: 9px;
-		height: 9px;
+		width: 11px;
+		height: 11px;
 		border: 1px solid var(--line-bright);
 		border-radius: 50%;
 		background: #1a1a1a;
@@ -229,7 +258,7 @@
 
 	.spin {
 		flex: none;
-		width: 20px;
+		width: 22px;
 		height: 18px;
 		padding: 0;
 		min-height: 0;
@@ -237,22 +266,13 @@
 		line-height: 1;
 		display: grid;
 		place-items: center;
+		color: var(--text);
 		background: var(--panel-2);
-		border: 1px solid var(--line-bright);
+		border: 0;
 	}
 
-	.range {
-		min-height: 0;
-		height: 16px;
-	}
-
-	.mono {
-		font-family: var(--mono);
-	}
-
-	select.ctl,
-	input.ctl {
-		font-size: var(--text-sm);
-		background: #1a1a1a;
+	.spin:hover:not(:disabled) {
+		background: #444444;
+		border: 0;
 	}
 </style>
