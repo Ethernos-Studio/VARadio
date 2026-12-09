@@ -1169,6 +1169,9 @@
 		   first on the screen and last in the markup. */
 		grid-template-columns: 250px minmax(0, 1fr);
 		grid-template-areas: 'controls stage';
+		/* Without this the single row is as tall as its content, so the display
+		   stops where the spectrum ends and the rest of the window is empty. */
+		grid-template-rows: minmax(0, 1fr);
 		gap: 10px;
 		padding: 10px;
 		min-height: 0;

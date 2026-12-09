@@ -122,10 +122,13 @@
 		const dpr = window.devicePixelRatio || 1;
 		const width = canvas.clientWidth || 640;
 		const height = canvas.clientHeight || 160;
-		if (canvas.width !== Math.round(width * dpr)) {
-			canvas.width = Math.round(width * dpr);
-			canvas.height = Math.round(height * dpr);
-		}
+		// Both dimensions, not just the width. A canvas whose height changed
+		// while its width did not kept drawing at the old height, which is how
+		// the waterfall ended halfway down the window with black underneath.
+		const backingWidth = Math.round(width * dpr);
+		const backingHeight = Math.round(height * dpr);
+		if (canvas.width !== backingWidth) canvas.width = backingWidth;
+		if (canvas.height !== backingHeight) canvas.height = backingHeight;
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -199,10 +202,13 @@
 		const dpr = window.devicePixelRatio || 1;
 		const width = canvas.clientWidth || 640;
 		const height = canvas.clientHeight || 22;
-		if (canvas.width !== Math.round(width * dpr)) {
-			canvas.width = Math.round(width * dpr);
-			canvas.height = Math.round(height * dpr);
-		}
+		// Both dimensions, not just the width. A canvas whose height changed
+		// while its width did not kept drawing at the old height, which is how
+		// the waterfall ended halfway down the window with black underneath.
+		const backingWidth = Math.round(width * dpr);
+		const backingHeight = Math.round(height * dpr);
+		if (canvas.width !== backingWidth) canvas.width = backingWidth;
+		if (canvas.height !== backingHeight) canvas.height = backingHeight;
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -335,10 +341,13 @@
 		const dpr = window.devicePixelRatio || 1;
 		const width = canvas.clientWidth || 640;
 		const height = canvas.clientHeight || 300;
-		if (canvas.width !== Math.round(width * dpr)) {
-			canvas.width = Math.round(width * dpr);
-			canvas.height = Math.round(height * dpr);
-		}
+		// Both dimensions, not just the width. A canvas whose height changed
+		// while its width did not kept drawing at the old height, which is how
+		// the waterfall ended halfway down the window with black underneath.
+		const backingWidth = Math.round(width * dpr);
+		const backingHeight = Math.round(height * dpr);
+		if (canvas.width !== backingWidth) canvas.width = backingWidth;
+		if (canvas.height !== backingHeight) canvas.height = backingHeight;
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
 		ctx.setTransform(1, 0, 0, 1, 0, 0);

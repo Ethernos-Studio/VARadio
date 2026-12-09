@@ -48,12 +48,20 @@ html,
 body {
 	margin: 0;
 	padding: 0;
-	min-height: 100%;
+	/* The window is the application. A page that is as tall as its content
+	   leaves the display floating in black, which is exactly what it did. */
+	height: 100%;
 	background: var(--bg);
 	color: var(--text);
 	font-family: var(--sans);
 	font-size: var(--text-md);
 	-webkit-font-smoothing: antialiased;
+}
+
+body {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
 }
 
 h1,
