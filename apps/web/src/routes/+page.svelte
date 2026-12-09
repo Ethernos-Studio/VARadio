@@ -8,6 +8,7 @@
 	import ScopeBar from '../lib/components/ScopeBar.svelte';
 	import RigPanel from '../lib/components/RigPanel.svelte';
 	import LevelSlider from '../lib/components/LevelSlider.svelte';
+	import Section from '../lib/components/Section.svelte';
 	import { RadioAudio } from '../lib/audio';
 	import {
 		CAPABILITIES,
@@ -913,49 +914,58 @@
 
 			<MetersPanel {meter} {micPeak} {micReady} {micWarn} {micHeard} />
 
-			<div class="row">
-				<span class="caption">音量</span>
-				<input
-					class="slider"
-					type="range"
-					min="0"
-					max="100"
-					value={volume * 100}
-					oninput={(e) => {
-						volume = Number(e.currentTarget.value) / 100;
-						radioAudio?.setVolume(volume);
-					}}
-				/>
-				<span class="mono value">{Math.round(volume * 100)}%</span>
-			</div>
+			<Section label="接收">
+				<div class="row">
+					<span class="lbl">音量</span>
+					<div class="ctl">
+						<input
+							type="range"
+							min="0"
+							max="100"
+							value={volume * 100}
+							oninput={(e) => {
+								volume = Number(e.currentTarget.value) / 100;
+								radioAudio?.setVolume(volume);
+							}}
+						/>
+					</div>
+					<span class="val">{Math.round(volume * 100)}%</span>
+				</div>
 
-			<div class="row">
-				<span class="caption">静噪</span>
-				<input
-					class="slider"
-					type="range"
-					min="0"
-					max="100"
-					step="5"
-					value={squelch}
-					oninput={(e) => {
-						squelch = Number(e.currentTarget.value);
-					}}
-				/>
-				<span class="mono value">{squelch === 0 ? '关' : `${squelch}%`}</span>
-			</div>
+				<div class="row">
+					<span class="lbl">静噪</span>
+					<div class="ctl">
+						<input
+							type="range"
+							min="0"
+							max="100"
+							step="5"
+							value={squelch}
+							oninput={(e) => {
+								squelch = Number(e.currentTarget.value);
+							}}
+						/>
+					</div>
+					<span class="val">{squelch === 0 ? '关' : `${squelch}%`}</span>
+				</div>
+			</Section>
 		</div>
 
-		<div class="panel small">
+		<Section label="源">
 			<div class="row">
-				<span class="caption">端点</span>
-				<input bind:value={url} spellcheck="false" autocomplete="off" />
+				<span class="lbl">地址</span>
+				<div class="ctl">
+					<input bind:value={url} spellcheck="false" autocomplete="off" />
+				</div>
 			</div>
-			<div class="actions">
-				<button class="primary" onclick={connect} disabled={connState === 'connecting'}>
-					连接
-				</button>
-				<button onclick={disconnect} disabled={connState === 'idle'}>断开</button>
+			<div class="row">
+				<span class="lbl"></span>
+				<div class="ctl actions">
+					<button class="primary" onclick={connect} disabled={connState === 'connecting'}>
+						连接
+					</button>
+					<button onclick={disconnect} disabled={connState === 'idle'}>断开</button>
+				</div>
 			</div>
 			<p class="hint">
 				服务端 <code>{welcome?.serverId ?? '—'}</code> · 音频
@@ -969,7 +979,7 @@
 			{#if lastError}
 				<p class="error"><b>{lastError.code}</b> {lastError.message}</p>
 			{/if}
-		</div>
+		</Section>
 	</section>
 </main>
 
@@ -1318,6 +1328,7 @@
 	}
 
 	.hint {
+	\toverflow-wrap: anywhere;
 		margin: 0;
 		font-size: var(--text-sm);
 		color: var(--text-faint);
