@@ -1021,10 +1021,14 @@
 	/* The wordmark is one large thin serif line with the version set beside it in
 	   a monospace, which is how the mockup sets it: a name, not a badge. */
 	.brand h1 {
-		font-family: var(--serif);
-		font-weight: 200;
-		font-size: 30px;
-		letter-spacing: 0.02em;
+		/* Source Han Sans Light, which is 思源黑体细. Segoe UI Light is the
+		   closest thing Windows ships and is named explicitly, because asking
+		   for weight 200 gets a silent fallback to regular and looks bold. */
+		font-family: 'Source Han Sans SC', 'Noto Sans SC', 'Noto Sans SC Light',
+			'Segoe UI Light', 'Segoe UI', 'Microsoft YaHei UI Light', sans-serif;
+		font-weight: 300;
+		font-size: 34px;
+		letter-spacing: 0.01em;
 		line-height: 1;
 	}
 
