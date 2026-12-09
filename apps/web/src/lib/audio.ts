@@ -29,6 +29,8 @@ export class RadioAudio {
 	private gain: GainNode | null = null;
 	private sidetoneGain: GainNode | null = null;
 	private volume = 0.85;
+	/** Microphone gain, applied before the samples leave for the transmitter. */
+	private micGain = 1;
 	private monitor = true;
 	private nextStart = 0;
 	private sources = new Set<AudioBufferSourceNode>();
@@ -154,7 +156,7 @@ export class RadioAudio {
 				event: MessageEvent<{ samples: Int16Array; peak: number }>
 			) => {
 				this.micPeak = event.data.peak;
-				this.onFrame?.(event.data.samples);
+				this.onFrame?.(this.applyMicGain(event.data.samples));
 			};
 			source.connect(node);
 			// A worklet with no destination is still pulled, but connecting to a
@@ -241,6 +243,26 @@ export class RadioAudio {
 	setVolume(value: number): void {
 		this.volume = Math.max(0, Math.min(1, value));
 		this.applyGain();
+	}
+
+	/**
+	 * Set the microphone gain.
+	 *
+	 * Applied here rather than in the worklet so the peak meter and the
+	 * transmitter see the same signal: a meter that reads one level while
+	 * another goes on the air is a meter that lies.
+	 */
+	setMicGain(value: number): void {
+		this.micGain = Math.max(0, Math.min(4, value));
+	}
+
+	private applyMicGain(samples: Int16Array): Int16Array {
+		if (this.micGain === 1) return samples;
+		for (let i = 0; i < samples.length; i += 1) {
+			const scaled = Math.round((samples[i] ?? 0) * this.micGain);
+			samples[i] = Math.max(-32768, Math.min(32767, scaled));
+		}
+		return samples;
 	}
 
 	private applyGain(): void {
