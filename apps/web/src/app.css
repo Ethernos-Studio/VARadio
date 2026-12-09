@@ -1,3 +1,14 @@
+/* Noto Sans SC Thin, the face the mockup is set in, served from this app rather
+   than asked for by name: Windows does not ship it, so a font-family list can
+   only ever fall back to something heavier. Latin subset only, which is all the
+   wordmark and the numbers need. */
+@font-face {
+	font-family: 'VARadio Thin';
+	src: url('/fonts/NotoSansSC-Thin-latin.woff2') format('woff2');
+	font-weight: 100;
+	font-style: normal;
+	font-display: swap;
+}
 :root {
 	/* SDR++'s palette, not a dashboard's.
 	 *
@@ -131,7 +142,9 @@ input,
 select {
 	font: inherit;
 	font-size: var(--text-sm);
-	background: #1a1a1a;
+	/* Clearly darker than the row it sits in: a field has to read as a place you
+	   can type, and the mockup's fields are visibly dark against the bar. */
+	background: #111111;
 	color: var(--text);
 	border: 0;
 	border-radius: 0;
