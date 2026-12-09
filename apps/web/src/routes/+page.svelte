@@ -1253,22 +1253,30 @@
 		text-align: right;
 	}
 
+	/* The transmit key is a row like everything else. It is the only control
+	   that changes what the radio does to the world, so it keeps the red, but it
+	   does not get its own shape. */
 	.ptt {
-		margin-top: 4px;
-		padding: 16px;
-		font-size: var(--text-md);
+		width: 100%;
+		height: 30px;
+		padding: 0;
+		font-size: var(--text-sm);
 		font-weight: 600;
-		letter-spacing: 0.08em;
-		border-radius: 3px;
-		border: 1px solid var(--bad-dim);
-		background: linear-gradient(180deg, #241014, #170a0d);
-		color: #ff8b8b;
+		letter-spacing: 0.06em;
+		border-radius: 0;
+		border: 0;
+		background: var(--bad-dim);
+		color: #ffffff;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		gap: 10px;
+		gap: 8px;
 		touch-action: none;
 		user-select: none;
+	}
+
+	.ptt.live {
+		background: var(--bad);
 	}
 
 	.ptt small {
