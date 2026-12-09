@@ -84,6 +84,13 @@
 	}
 
 	const bandwidths: number[] = $derived(mode === MODE.CW ? [500, 800, 1200] : [1800, 2400, 3000]);
+
+	/** Step through the filter list, which is what the mockup's two boxes do. */
+	function stepBandwidth(direction: number) {
+		const index = bandwidths.indexOf(bandwidth);
+		const next = bandwidths[(index + direction + bandwidths.length) % bandwidths.length];
+		if (next !== undefined) onBandwidth(next);
+	}
 	const modes: [string, number][] = [
 		['LSB', MODE.LSB],
 		['USB', MODE.USB],
@@ -172,15 +179,8 @@
 		<div class="ctl">
 			<span class="readout">{bandwidth >= 1000 ? `${bandwidth / 1000}k` : bandwidth}</span>
 		</div>
-		<button
-			class="spin"
-			onclick={() => onBandwidth(
-				bandwidths[(bandwidths.indexOf(bandwidth) + 1) % bandwidths.length] ?? 2400
-			)}
-			aria-label="切换带宽"
-		>
-			±
-		</button>
+		<button class="spin" onclick={() => stepBandwidth(-1)} aria-label="减小带宽">−</button>
+		<button class="spin" onclick={() => stepBandwidth(1)} aria-label="增大带宽">+</button>
 	</div>
 </Section>
 
